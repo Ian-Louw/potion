@@ -127,16 +127,16 @@ a round of guess-the-number and saving the transcript:
 
 `verdict: pass` — that's not the agent's opinion, that's the ladder.
 
-From here, **`/potion:brew`** automates the crank — plan → execute → verify →
-gap-cycle in one command, stopping only at human gates; decisions stay yours,
-so brew refuses to run without a locked DISCUSSION.md.
-
-**Auto mode:** `/potion:brew` carries a discussed phase from plan to a
-verification verdict in one go — planning and verification run in fresh
-subagents, so there is no `/clear` between steps, and each stage's agents hand
-back to the session on their own, so there is no typing "go". Every human gate
-still stops it and it never ships. Nothing in potion keeps a session running:
-if a run ever idles, `/potion:next` (or "go") picks up the next step.
+**Auto mode:** from here, **`/potion:brew`** automates the crank — plan →
+execute → verify → gap-cycle in one command, from a discussed phase to a
+verification verdict. Decisions stay yours, so brew refuses to run without a
+locked DISCUSSION.md. Planning and verification run in fresh subagents, so
+there is no `/clear` between steps, and each stage's agents hand back to the
+session on their own, so there is no typing "go". Every human gate still stops
+it and it never ships. At the end it prints a **Usage** report (plans, agents,
+waves, verify cycles, time — `scripts/metrics.js report`). Nothing in potion
+keeps a session running: if a run ever idles, `/potion:next` (or "go") picks
+up the next step.
 Running it headless? Use `claude -p "/potion:brew headless"` and set
 `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. A print-mode run ends when the
 session's turn ends, so `headless` makes brew keep every agent in the
@@ -235,9 +235,10 @@ potion/
 │                           #   worker-finish guard, pre-compact digest
 ├── templates/              # PROJECT.md, STATE.md, PLAN.md, RUNBOOK.md, SUMMARY.md,
 │                           #   VERIFICATION.md, spec.md, verify-env.md, escalations.md,
-│                           #   continue-here.md
+│                           #   continue-here.md, docs.json, ci.yml
 ├── scripts/                # merge-specs, ci-verify, install-repo-hooks, doctor,
-│                           #   metrics, field-evidence, *-test.sh
+│                           #   metrics, field-evidence, mem-cap, wave-check,
+│                           #   gap-recurrence, gen-evidence-index, *-test.sh
 └── PHILOSOPHY.md
 ```
 
@@ -254,6 +255,9 @@ State lives in your repo at `.potion/`:
 ├── STATE.md                # <60-line digest: position, fog, decision queue, resume point
 ├── learnings.jsonl         # append-only insights, newest-wins
 ├── knowledge/              # distilled pages — regenerable cache over the journal
+├── metrics.jsonl           # one line per stage — the source of brew's Usage report
+├── escalations.md          # standing grants you approve for gated commands (deploys)
+├── docs.json               # optional: living docs kept current by /potion:consolidate
 ├── verify-env.md           # runtime session recipe, or `none-needed: <why>` — never absent
 ├── verify-env.local        # secret values for the recipe (gitignored)
 ├── specs/                  # current truth: GIVEN/WHEN/THEN per capability, merged on ship
@@ -283,6 +287,10 @@ alone into a skills directory: the shared contract in `core/`, the `templates/`,
 `hooks/`, and `agents/` are load-bearing and only load through the plugin system.
 
 Only runtime dependency: `node` on PATH (for the hooks).
+
+To update: `claude plugin marketplace update potion`, then
+`claude plugin update potion@potion`, then restart your sessions — a running
+session keeps the version it started with.
 
 ## Credits
 

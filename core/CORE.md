@@ -108,9 +108,8 @@ Track every deviation as `[Rule N] description` for the SUMMARY.
 /potion:brew carries a discussed phase to a verification verdict in one
 invocation. Fresh-context stages replace /clear; background completions
 replace "go". Every human gate stops it; it never ships, discusses or pushes.
-Nothing in the plugin keeps a session running — a mechanism that did was
-built, failed three safety audits and proved unnecessary in live runs, so it
-was removed (Law 10).
+Nothing in the plugin keeps a session running: one that did failed three
+safety audits and proved unnecessary in live runs, so it was removed (Law 10).
 
 ## Enforcement hooks
 
@@ -150,9 +149,8 @@ at most STATIC_ONLY; only the orchestrator promotes to VERIFIED.
   verifier stays static and never emits it.
 - Pass rule: verdict `pass` is impossible while any COULD_NOT_CHECK is
   unconverted. Conversion is explicit: the human acknowledges it THIS cycle and
-  it moves to `accepted` with the reason and why. Rationale: environmental debt
-  stays visible and blocking; the dumping-ground pattern (5 HUMAN_NEEDED
-  accepted in one field phase) is what this kills.
+  it moves to `accepted` with the reason and why, so environmental debt stays
+  visible and blocking instead of piling up as accepted HUMAN_NEEDED truths.
 
 The one canonical stub-grep (illustrative — derive stack-appropriate
 equivalents for CLI/library/pipeline projects):
@@ -201,6 +199,8 @@ elsewhere = DRIFT (re-pin via /potion:learn), absent = REGRESSION.
 ├── STATE.md              # <60-line digest — see templates/STATE.md
 ├── docs.json             # optional: consolidation-managed docs — see templates/docs.json
 ├── learnings.jsonl       # append-only; newest entry wins per key
+├── knowledge/            # distillation pages — regenerable cache over learnings.jsonl
+├── escalations.md        # human-granted standing approvals — see templates/escalations.md
 ├── continue-here.md      # transient pause file; delete after resume
 ├── verify-env.md         # runtime session recipe OR `none-needed: <why>` — never absent
 ├── verify-env.local      # secret values for the recipe (gitignored)
@@ -250,15 +250,11 @@ continuity to match — or sets it to 'in flow — derive from Position'.
 /potion:pause remains the only writer of exact mid-task positions.
 
 **Consolidation-managed docs (optional):** a repo may declare living docs in
-`.potion/docs.json` (grammar in templates/docs.json — path, one-line role,
-optional open_list / cap_lines, stale_days, last_consolidated). Session-start
-nags when an entry ages past stale_days or grows past cap_lines;
-/potion:consolidate is the only mutating lane. Doctrine: history lives in git
-hashes (every rewritten header names the commit holding the verbose version),
-open work lives in exactly ONE file (the open_list; elsewhere = pointers),
-rescue before delete, and unverifiable human-owned items stay open — status
-is never invented. Caps for managed docs live in the manifest, unlike
-STATE.md's hardcoded 60-line stop-drift cap.
+`.potion/docs.json` (grammar in templates/docs.json). Session-start nags when
+an entry ages past stale_days or grows past cap_lines; /potion:consolidate is
+the only mutating lane. Doctrine: history lives in git hashes, open work lives
+in exactly ONE file, rescue before delete, and unverifiable human-owned items
+stay open — status is never invented.
 
 ## Learnings
 
@@ -281,15 +277,13 @@ that carry their incident are stickier.
 from pitfalls (`cmd` + `expect`). A promoted check takes its own
 `check-{source}` key — reusing the pitfall's key lets newest-wins dedup
 shadow the lock. Verification runs all of them on every pass.
-A check whose command MISMATCHES is a regression; a check whose command ERRORS
-(tool missing, path gone) is `CHECK_BROKEN` — route it to /potion:learn for
-repair or tombstoning, never report it as a regression.
+A check whose command MISMATCHES is a regression; one whose command cannot
+execute at all (tool missing, path gone) is `CHECK_BROKEN` — route it to
+/potion:learn for repair or tombstoning, never report it as a regression.
 Check runner contract: `cmd` runs via POSIX sh from the repo root. If
 `expect` is `exit N`, compare the exit code; otherwise compare the
 command's trimmed stdout to `expect` exactly. A nonzero exit with matching
-stdout is still a MATCH — never add `|| true` to appease the runner. A
-command that cannot execute at all (tool missing, path gone) is ERROR →
-CHECK_BROKEN.
+stdout is still a MATCH — never add `|| true` to appease the runner.
 
 **Cross-repo knowledge:**
 Entries that would save time in OTHER repos are promoted to the user-scope
