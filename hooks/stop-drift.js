@@ -8,9 +8,14 @@
 //
 // Two STATE caps, because either alone is evadable: the line cap by one
 // multi-KB line, the byte cap by many short ones.
+//
+// Once per session per KIND: a kind already reported this session (marker in
+// os.tmpdir()/potion-stop-drift/{session_id}.json) is not reported again.
+// Keyed by kind, never by message text — the byte count changes as STATE grows.
 
 const { execSync } = require("child_process");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { resolvePhase } = require(path.join(__dirname, "phase-slug.js"));
 
@@ -24,6 +29,55 @@ const STATE_BYTE_CAP = 12000;
 function phaseSlug(state, cwd) {
   const phase = resolvePhase(state, path.join(cwd, ".potion"));
   return phase ? phase.slug : null;
+}
+
+// Per-session marker of defect kinds already reported. A session_id that is
+// not a safe file name is treated as absent (old behaviour).
+const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function markerDir() {
+  return path.join(os.tmpdir(), "potion-stop-drift");
+}
+
+// Returns a Set of reported kinds, or null when the marker cannot be read
+// (null → the caller falls back to reporting every defect). A missing file is
+// an empty set.
+function readReported(sessionId) {
+  try {
+    const file = path.join(markerDir(), sessionId + ".json");
+    if (!fs.existsSync(file)) return new Set();
+    const data = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!data || !Array.isArray(data.reported)) return null;
+    return new Set(data.reported.filter((k) => typeof k === "string"));
+  } catch {
+    return null;
+  }
+}
+
+// Best effort: writes the union of kinds and prunes markers older than 7 days.
+// Returns false on failure; the caller still blocks either way.
+function writeReported(sessionId, kinds) {
+  try {
+    const dir = markerDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const now = Date.now();
+    for (const entry of fs.readdirSync(dir)) {
+      try {
+        const p = path.join(dir, entry);
+        if (now - fs.statSync(p).mtimeMs > MARKER_TTL_MS) fs.unlinkSync(p);
+      } catch {
+        // ignore — pruning is best effort
+      }
+    }
+    fs.writeFileSync(
+      path.join(dir, sessionId + ".json"),
+      JSON.stringify({ reported: [...kinds] })
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function main() {
@@ -51,11 +105,11 @@ function main() {
   const state = fs.readFileSync(statePath, "utf8");
   const lineCount = state.split("\n").filter((l, i, a) => i < a.length - 1 || l !== "").length;
   if (lineCount > STATE_LINE_CAP) {
-    defects.push(`STATE.md is ${lineCount} lines (cap ${STATE_LINE_CAP})`);
+    defects.push({ kind: "state-lines", text: `STATE.md is ${lineCount} lines (cap ${STATE_LINE_CAP})` });
   }
   const byteCount = Buffer.byteLength(state, "utf8");
   if (byteCount > STATE_BYTE_CAP) {
-    defects.push(`STATE.md is ${byteCount} bytes (cap ${STATE_BYTE_CAP})`);
+    defects.push({ kind: "state-bytes", text: `STATE.md is ${byteCount} bytes (cap ${STATE_BYTE_CAP})` });
   }
 
   const slug = phaseSlug(state, cwd); // e.g. "11-enforcement", or null
@@ -97,7 +151,7 @@ function main() {
           log.includes(`(${slug}-${nn})`) ||
           log.includes(`(${phaseNum}-${nn})`)
         ) {
-          defects.push(`PLAN-${nn} has commits but no SUMMARY-${nn}`);
+          defects.push({ kind: "missing-summary", text: `PLAN-${nn} has commits but no SUMMARY-${nn}` });
         }
       }
     }
@@ -116,16 +170,30 @@ function main() {
         hasVerdict = /^verdict:\s*"?(pass|gaps|escalated)"?/m.test(verif);
       }
       if (!hasVerdict) {
-        defects.push(`STATE claims '${claimMatch[1]}' for phase ${slug} but phases/${slug}/VERIFICATION.md has no verdict — run /potion:verify before claiming completion`);
+        defects.push({ kind: "unverified-claim", text: `STATE claims '${claimMatch[1]}' for phase ${slug} but phases/${slug}/VERIFICATION.md has no verdict — run /potion:verify before claiming completion` });
       }
     }
   }
 
   if (!defects.length) process.exit(0);
 
+  // Once per session per kind. No valid session_id, or an unreadable marker →
+  // report everything (block once per stop, as before).
+  let toReport = defects;
+  const sessionId = payload && payload.session_id;
+  if (typeof sessionId === "string" && SESSION_ID_RE.test(sessionId)) {
+    const reported = readReported(sessionId);
+    if (reported) {
+      toReport = defects.filter((d) => !reported.has(d.kind));
+      if (!toReport.length) process.exit(0);
+      for (const d of toReport) reported.add(d.kind);
+      writeReported(sessionId, reported); // failure → still block below
+    }
+  }
+
   process.stderr.write(
     "POTION DRIFT: this session is stopping with bookkeeping drift:\n" +
-      defects.map((d) => `- ${d}`).join("\n") +
+      toReport.map((d) => `- ${d.text}`).join("\n") +
       "\nFix these now, or stop again to proceed anyway.\n"
   );
   process.exit(2);

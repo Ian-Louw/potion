@@ -119,6 +119,96 @@ mkdir -p "$T/plain"
 expect_exit0 "$SD" '{"cwd":"'"$(npath "$T/plain")"'"}' \
   "h stop-drift: cwd without .potion passes"
 
+# Once per session per kind (r–w). STATE is still the (f) byte-cap fixture
+# with SUMMARY-01.md present, so state-bytes is the only defect. Every call
+# points TMPDIR/TEMP/TMP at the test's own dir — the real temp dir is never
+# touched and runs never leak into each other.
+mkdir -p "$T/tmp"
+TMPN=$(npath "$T/tmp")
+# run_tmp <tmpdir> <hook.js> <payload>: like run, with the temp env isolated.
+run_tmp() {
+  printf '%s' "$3" | TMPDIR="$1" TEMP="$1" TMP="$1" node "$2" >"$T/out" 2>"$T/err"
+  CODE=$?
+}
+sess() { printf '{"cwd":"%s","session_id":"%s"}' "$RN" "$1"; }
+
+# (r) first stop in sess-a blocks, and the marker records the kind
+run_tmp "$TMPN" "$SD" "$(sess sess-a)"
+if [ "$CODE" -ne 2 ]; then
+  fail "r stop-drift: first stop in a session" "exit $CODE, wanted 2"
+elif ! grep -qF 'bytes (cap 12000)' "$T/err"; then
+  fail "r stop-drift: first stop in a session" "stderr lacks 'bytes (cap 12000)'"
+elif ! grep -qF 'state-bytes' "$T/tmp/potion-stop-drift/sess-a.json" 2>/dev/null; then
+  fail "r stop-drift: first stop in a session" "marker sess-a.json missing or lacks state-bytes"
+else
+  pass "r stop-drift: first stop in a session blocks and writes the marker"
+fi
+
+# (s) second fresh stop in sess-a (no stop_hook_active) passes silently
+run_tmp "$TMPN" "$SD" "$(sess sess-a)"
+if [ "$CODE" -ne 0 ]; then
+  fail "s stop-drift: kind already reported" "exit $CODE, wanted 0"
+elif [ -s "$T/err" ]; then
+  fail "s stop-drift: kind already reported" "stderr not empty: $(cat "$T/err")"
+else
+  pass "s stop-drift: a kind already reported this session passes silently"
+fi
+
+# (t) same session, a new kind still blocks — listing only the new kind
+mv "$PH/SUMMARY-01.md" "$T/SUMMARY-01.md.bak"
+run_tmp "$TMPN" "$SD" "$(sess sess-a)"
+if [ "$CODE" -ne 2 ]; then
+  fail "t stop-drift: new kind in the same session" "exit $CODE, wanted 2"
+elif ! grep -qF "$MSG" "$T/err"; then
+  fail "t stop-drift: new kind in the same session" "stderr lacks '$MSG'"
+elif grep -qF 'bytes (cap' "$T/err"; then
+  fail "t stop-drift: new kind in the same session" "already-reported state-bytes was reported again"
+else
+  pass "t stop-drift: a new kind in the same session blocks with only that kind"
+fi
+mv "$T/SUMMARY-01.md.bak" "$PH/SUMMARY-01.md"
+
+# (u) another session reports the same defect again
+run_tmp "$TMPN" "$SD" "$(sess sess-b)"
+if [ "$CODE" -ne 2 ]; then
+  fail "u stop-drift: another session" "exit $CODE, wanted 2"
+elif ! grep -qF 'bytes (cap 12000)' "$T/err"; then
+  fail "u stop-drift: another session" "stderr lacks 'bytes (cap 12000)'"
+else
+  pass "u stop-drift: another session reports the same defect again"
+fi
+
+# (v) an unsafe session_id is treated as absent: every fresh stop blocks,
+# and no marker file escapes the marker dir
+V_OK=1
+run_tmp "$TMPN" "$SD" "$(sess ../evil)"; [ "$CODE" -eq 2 ] || V_OK=0
+V1=$CODE
+run_tmp "$TMPN" "$SD" "$(sess ../evil)"; [ "$CODE" -eq 2 ] || V_OK=0
+V2=$CODE
+if [ "$V_OK" -ne 1 ]; then
+  fail "v stop-drift: unsafe session_id" "exits $V1,$V2, wanted 2,2"
+elif [ -n "$(find "$T" \( -name evil -o -name evil.json \) -print)" ]; then
+  fail "v stop-drift: unsafe session_id" "a file named evil/evil.json was written"
+else
+  pass "v stop-drift: unsafe session_id blocks every stop and writes no file"
+fi
+
+# (w) marker dir cannot be created (a plain FILE named potion-stop-drift):
+# old behaviour, every fresh stop blocks; exit is only ever 0 or 2
+mkdir -p "$T/tmp2"
+echo "not a dir" >"$T/tmp2/potion-stop-drift"
+TMP2N=$(npath "$T/tmp2")
+W_OK=1
+run_tmp "$TMP2N" "$SD" "$(sess sess-c)"; [ "$CODE" -eq 2 ] || W_OK=0
+W1=$CODE
+run_tmp "$TMP2N" "$SD" "$(sess sess-c)"; [ "$CODE" -eq 2 ] || W_OK=0
+W2=$CODE
+if [ "$W_OK" -eq 1 ]; then
+  pass "w stop-drift: unwritable marker falls back to blocking every stop"
+else
+  fail "w stop-drift: unwritable marker" "exits $W1,$W2, wanted 2,2"
+fi
+
 # ------------------------------------------------------------- worker-finish
 
 W="$T/wf"
@@ -211,6 +301,88 @@ rm "$WPH/SUMMARY-01.md"
 filled
 expect_silent "j worker-finish: filled draft passes" \
   "$(wf_payload potion:potion-worker false 'status: DONE')"
+
+# Background work the worker ended its turn to wait for (x–z) and a status
+# returned only through SubagentHandback (aa, ab). (j) left the draft filled.
+unfilled
+TN=$(npath "$T")
+# wf_transcript <file>: first line names the plan; the rest comes from stdin.
+wf_transcript() {
+  printf '{"type":"user","message":{"role":"user","content":"read your plan at %s and execute it"}}\n' "$PLAN" >"$T/$1"
+  cat >>"$T/$1"
+}
+
+# (x) a background Bash start with no notice → the reason names it
+wf_transcript tr-x.jsonl <<'EOF'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_bg1","name":"Bash","input":{"command":"sleep 90 && echo ok > done.txt","run_in_background":true}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_bg1","content":"Command running in background with ID: bx1. You will be notified when it completes."}]}}
+not json {{
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I'll wait for its completion notice."}]}}
+EOF
+X_MSG="I'll wait for its completion notice."
+if blocks "$(wf_payload potion:potion-worker false "$X_MSG" "$TN/tr-x.jsonl")" &&
+  grep -qF 'still running' "$T/out" && grep -qF 'bx1' "$T/out"; then
+  pass "x worker-finish: pending background command is named in the reason"
+else
+  fail "x worker-finish: pending background command" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+expect_silent "x worker-finish: pending background + stop_hook_active passes" \
+  "$(wf_payload potion:potion-worker true "$X_MSG" "$TN/tr-x.jsonl")"
+
+# (y) the same start with its completion notice → old reason, unchanged
+cp "$T/tr-x.jsonl" "$T/tr-y.jsonl"
+cat >>"$T/tr-y.jsonl" <<'EOF'
+{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>bx1</task-id>\n<tool-use-id>toolu_bg1</tool-use-id>\n<status>completed</status>\n</task-notification>","commandMode":"task-notification"}}
+EOF
+if blocks "$(wf_payload potion:potion-worker false "$X_MSG" "$TN/tr-y.jsonl")" &&
+  ! grep -qF 'still running' "$T/out" &&
+  grep -q 'return CHECKPOINT or BLOCKED instead\."}$' "$T/out"; then
+  pass "y worker-finish: notified background work leaves the old reason"
+else
+  fail "y worker-finish: notified background work" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (z) a Monitor with no notice → named by its task id
+wf_transcript tr-z.jsonl <<'EOF'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_m2","name":"Monitor","input":{"command":"until [ -f done.txt ]; do sleep 1; done","description":"wait for done.txt"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_m2","content":[{"type":"text","text":"Monitor started (task bm2, expires in 15m unless the source ends first)"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Waiting for the monitor."}]}}
+EOF
+if blocks "$(wf_payload potion:potion-worker false 'Waiting for the monitor.' "$TN/tr-z.jsonl")" &&
+  grep -qF 'still running' "$T/out" && grep -qF 'bm2' "$T/out"; then
+  pass "z worker-finish: pending Monitor is named in the reason"
+else
+  fail "z worker-finish: pending Monitor" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (aa) a CHECKPOINT returned only through SubagentHandback passes; the same
+# transcript handing back STATUS: DONE still blocks.
+for st in CHECKPOINT DONE; do
+  wf_transcript "tr-aa-$st.jsonl" <<EOF
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Resetting the database."}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_hb1","name":"SubagentHandback","input":{"message":"Plan 01 is paused at task 2.\\nSTATUS: $st"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_hb1","content":"ok"}]}}
+EOF
+done
+expect_silent "aa worker-finish: CHECKPOINT via SubagentHandback passes" \
+  "$(wf_payload potion:potion-worker false 'Resetting the database.' "$TN/tr-aa-CHECKPOINT.jsonl")"
+if blocks "$(wf_payload potion:potion-worker false 'Resetting the database.' "$TN/tr-aa-DONE.jsonl")"; then
+  pass "aa worker-finish: DONE via SubagentHandback still blocks"
+else
+  fail "aa worker-finish: DONE via SubagentHandback" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (ab) a DONE handback whose prose mentions BLOCKED and NEEDS_CONTEXT still
+# blocks: only the status block's STATUS: line exempts a handback.
+wf_transcript tr-ab.jsonl <<'EOF'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_hb2","name":"SubagentHandback","input":{"message":"Task 2 was BLOCKED by a stale lock file until I removed it; no NEEDS_CONTEXT.\nSTATUS: DONE\nPLAN: 01\nCOMMITS: abc1234\nVERIFY: pass - tests green\nDEVIATIONS: 0\nCONCERNS: 0\nNEEDS: none"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_hb2","content":"ok"}]}}
+EOF
+if blocks "$(wf_payload potion:potion-worker false 'Handing back.' "$TN/tr-ab.jsonl")"; then
+  pass "ab worker-finish: DONE handback mentioning BLOCKED in prose still blocks"
+else
+  fail "ab worker-finish: DONE handback mentioning BLOCKED in prose" "exit $CODE, stdout: $(cat "$T/out")"
+fi
 
 if [ "$FAILS" -gt 0 ]; then
   echo "$FAILS FAILED"

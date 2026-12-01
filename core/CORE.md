@@ -124,7 +124,8 @@ instrumentation never traps a session.
 - **Escalation approver** (PermissionRequest) approves only an exact,
   unexpired, human-granted entry in `.potion/escalations.md`; it never denies.
 - **Stop drift nudge** (Stop) is one-shot: it blocks a stop once with the
-  exact bookkeeping defects; the second stop always passes.
+  exact bookkeeping defects; the second stop always passes, and a kind of
+  defect already reported in this session is not reported again.
 - **Compaction re-grounding** (SessionStart, compact) injects a mechanical
   mid-phase digest from disk — trust it over the compaction summary.
 - **Worker-finish guard** (SubagentStop) is one-shot: a worker stopping as

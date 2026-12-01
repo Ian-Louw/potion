@@ -4,6 +4,73 @@
 > dogfood). Commit hashes and evidence paths cited below refer to that repo's
 > history; this public repo carries one clean commit per release.
 
+## 1.19.3 — 2026-12-01
+
+Fixes the three failures found by field evidence 4. The stop hook no longer
+nags on every stop. The evidence script now sees what workers do. Workers no
+longer end their turn to wait on their own background work, which had left a
+third of one repo's SUMMARY drafts unfilled.
+
+### Changed
+- `hooks/stop-drift.js` reports each kind of defect once per session: STATE
+  line cap, STATE byte cap, plan with commits but no SUMMARY, and a completion
+  claim without a verdict. A kind not yet reported still blocks. The reported
+  kinds are kept in a small marker file in the OS temp folder, named by
+  session ID and pruned after 7 days. With no session ID, or if the marker
+  can't be read or written, it blocks as before. One field session had
+  been nagged 21 times for one oversized STATE.md; a live resumed session is
+  now nagged once. CORE.md states the rule. (f107836, 87e9e37, 4c311d4)
+- `agents/potion-worker.md` gains **Background work**: a worker waits for its
+  own background job inside its turn (bounded polling) and never ends the
+  turn to wait. A background worker that ended its turn triggered
+  SubagentStop with the work unfinished, and a headless parent then exited and
+  killed the job. On the same test plan the old worker was nudged 1 of 1 times
+  and the new one 0 of 3. (cd7c00a, 54801f0)
+- `hooks/worker-finish.js` names the pending background task when it blocks a
+  worker, and otherwise gives the same message as before. A CHECKPOINT,
+  BLOCKED or NEEDS_CONTEXT returned through a SubagentHandback is now exempt,
+  but only when it is the status block's `STATUS:` line, never a word in the
+  prose. Before, a handback CHECKPOINT was nudged, because the SubagentStop
+  payload carries no `last_assistant_message` after a handback. (65c87f7,
+  674a982, 5617b7b)
+
+### Added
+- `scripts/field-evidence.js` reads worker transcripts
+  (`<session>/subagents/` and their `.meta.json`) and prints a **Worker
+  transcripts** section. It covers worker runs, SUMMARY writes and refusals by
+  tool, the most workers running at once per session, and worker-finish nudges
+  with whether the draft was edited afterwards. Subagents with no recorded type
+  are counted as unknown, never as workers. The old main-session "SUMMARY write
+  refusals" count is removed: it reported 23 where workers were really refused
+  3 times. (7d9d1e2)
+- `field-evidence.js --until <ISO time>` closes a window, so a pass can be
+  re-run later with the same numbers. Run on evidence 4's window, it matches
+  that pass's hand counts. (7d9d1e2, 1634077, fa4b4dc)
+- Fixtures for the worker counts, `--until`, both transcript replay skips and
+  the worker-side skip. Each is shown to fail when its code is removed.
+  (3c8e306, aef6a15)
+
+### Fixed
+- `field-evidence.js` no longer reports a phase checked `[x]` in PROJECT.md as
+  "discussed, never planned". Evidence passes are closed by a research doc,
+  not by plans. (7d9d1e2, 3c8e306)
+
+### Specs
+- enforcement-hooks: ADDED stop-nudge-once-per-session; MODIFIED
+  worker-finish-guard, stop-nudge-one-shot, state-byte-cap. field-evidence
+  (new): worker-side-counts, frozen-window, closed-phase-not-skipped.
+  summary-delivery: ADDED worker-waits-in-turn. (459b072)
+
+### Phase records
+- Phase 26: plans 7655441, dfb4e71, 3cfab30. The E-18 investigation
+  (605a8a2, 54ea452, f30bd15) reproduced the cause before any fix. Summaries
+  6c930dc, 32439d9, 56c5016, 963419d, 81727a7; accepted 44f091f, ff66acd,
+  0fc9618, e54700d, db640c9. Waves 01a1d4b, 2dc2c56, f69bdd0.
+- Verification passed on cycle 2. Cycle 1 found 4 gaps (d23504e, e15a17a),
+  which the gap plan closed; cycle 2 passed with learnings and 4 witness checks
+  (60c0563). Brew metrics b3de4d2. A Fog line lost to a script bug was restored
+  (931378f).
+
 ## 1.19.2 — 2026-11-26
 
 A brew run now ends by saying what it used, and the first real field run's

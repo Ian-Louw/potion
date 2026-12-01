@@ -65,6 +65,17 @@ what's needed, how to verify it happened — and end with the status block
 (STATUS: CHECKPOINT). A fresh worker will be spawned with your table — make
 it sufficient.
 
+## Background work
+
+Never end your turn to wait for your own background command, Monitor or
+agent. For a worker, ending the turn IS stopping: the orchestrator is told
+you returned, the finish guard fires, and in a headless session the
+process can exit and kill the job. Start a long command in the background
+if you like, then wait for it inside the same turn with a bounded poll,
+e.g. `timeout 540 sh -c 'until [ -f <marker> ]; do sleep 5; done'` (have
+the command write the marker, e.g. `; echo "rc=$?" > <marker>`), or run it
+in the foreground with a timeout up to 600000 ms.
+
 ## Time ceiling
 
 A task is 15-60 minutes of agent time. If one task has taken you past roughly
@@ -81,6 +92,7 @@ Never run a command in a retry loop without a bound.
 | "The plan is wrong here, I'll do it the better way" | That's an architectural opinion → Rule 4. Return CHECKPOINT. |
 | "Verify failed but my code is correct" | The command is the truth. Fix until it passes or return BLOCKED. |
 | "I'll fill the SUMMARY draft now, the last task is basically done" | A filled draft is a completion claim. Filling it early is lying to the filesystem. |
+| "It's running in the background — I'll wait for the completion notice" | Ending your turn is your stop. Poll it inside this turn. |
 
 ## Finish
 

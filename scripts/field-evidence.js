@@ -3,7 +3,7 @@
 // Read-only: never writes, renames or deletes anything. Prints markdown to stdout.
 //
 //   node field-evidence.js --root <dir> [--root <dir>…] [--transcripts <dir>]
-//                          [--since YYYY-MM-DD] [--depth N]
+//                          [--since YYYY-MM-DD] [--until ISO] [--depth N]
 //
 // Never throws: anything that fails to read is listed under "## Could not read".
 'use strict';
@@ -24,6 +24,10 @@ const METRIC_FIELDS = ['workers', 'max_wave_width', 'respawns', 'gate_stops', 'g
 const TYPED_RE = /<command-name>\/([\w:-]+)/g;
 const SKILL_CALL_RE = /"skill":"potion:(\w+)"/g;
 const REFUSAL_TEXT = 'Subagents should return findings as text';
+const NUDGE_TEXT = 'POTION: your SUMMARY draft is not filled';
+const SUMMARY_PATH_RE = /SUMMARY-\d+[a-z]?(\.draft)?\.md$/;
+const WORKER_TYPE_RE = /potion-worker$/;
+const AGENT_FILE_RE = /^agent-(.+)\.jsonl$/;
 const STOP_BLOCK_TEXT = 'POTION DRIFT:';
 const SIDECHAIN_TEXT = '"isSidechain":true';
 const USER_LINE_TEXT = '"type":"user"';
@@ -37,7 +41,7 @@ function couldNotRead(where, err) {
 }
 
 function parseArgs(argv) {
-  const opts = { roots: [], transcripts: null, since: null, depth: 3, problems: [] };
+  const opts = { roots: [], transcripts: null, since: null, until: null, untilMs: null, depth: 3, problems: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => (i + 1 < argv.length ? argv[++i] : null);
@@ -51,6 +55,11 @@ function parseArgs(argv) {
       const v = next();
       if (v && /^\d{4}-\d{2}-\d{2}$/.test(v)) opts.since = v;
       else opts.problems.push('--since needs YYYY-MM-DD (ignored)');
+    } else if (a === '--until') {
+      const v = next();
+      const ms = v === null ? NaN : Date.parse(v);
+      if (v && Number.isFinite(ms)) { opts.until = v; opts.untilMs = ms; }
+      else opts.problems.push('--until needs an ISO time such as 2026-12-01T13:10:53+01:00 (ignored)');
     } else if (a === '--depth') {
       const v = next();
       const n = Number(v);
@@ -115,7 +124,18 @@ function scanRepo(dir) {
     name: path.basename(dir), dir, phases: [], plans: 0, runbooks: 0, summaries: 0,
     drafts: 0, verifications: 0, learnings: 0, metricsLines: 0, hasMetrics: false,
     learningEntries: [], metricRecords: [], badLearningLines: 0, badMetricLines: 0,
+    closedPhases: new Set(),
   };
+  // Phases checked `- [x] {phase}` in PROJECT.md are closed: never "discussed, never planned".
+  const projectFile = path.join(dir, '.potion', 'PROJECT.md');
+  if (fs.existsSync(projectFile)) {
+    try {
+      const text = fs.readFileSync(projectFile, 'utf8');
+      const re = /^- \[x\] (\S+)/gim;
+      let m;
+      while ((m = re.exec(text)) !== null) repo.closedPhases.add(m[1]);
+    } catch (e) { couldNotRead(projectFile, e); }
+  }
   const phasesDir = path.join(dir, '.potion', 'phases');
   if (fs.existsSync(phasesDir)) {
     const entries = listDir(phasesDir) || [];
@@ -187,13 +207,166 @@ function fmt(n) {
 function newCounts() {
   return {
     files: 0, typed: {}, typedTotal: 0, skillCalls: {}, skillCallTotal: 0, clear: 0,
-    clearThenPotion: 0, refusals: 0, stopBlocks: 0, bareContinues: 0,
+    clearThenPotion: 0, stopBlocks: 0, bareContinues: 0,
   };
 }
 
 function bump(map, key) { map[key] = (map[key] || 0) + 1; }
 
-async function scanTranscriptFile(file, since, c) {
+// A timestamp is outside the window when its date is before --since or its
+// instant is after --until. A missing or unparseable timestamp is never outside.
+function outsideWindow(ts, since, untilMs) {
+  if (typeof ts !== 'string') return false;
+  if (since && ts.slice(0, 10) < since) return true;
+  if (untilMs !== null && untilMs !== undefined) {
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms) && ms > untilMs) return true;
+  }
+  return false;
+}
+
+// ---------- worker transcripts (<project>/<session>/subagents/agent-*.jsonl) ----------
+
+function resultText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((x) => (x && typeof x.text === 'string' ? x.text : '')).join('\n');
+  }
+  return '';
+}
+
+// Text a user line carries outside tool results — where hook feedback lands.
+// Quoted text inside a tool result (a worker reading the hook's source) is not a nudge.
+function userText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((x) => (x && x.type === 'text' && typeof x.text === 'string' ? x.text : '')).join('\n');
+  }
+  return '';
+}
+
+function readAgentType(metaFile) {
+  try {
+    const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+    if (meta && typeof meta.agentType === 'string' && meta.agentType) return meta.agentType;
+  } catch (e) { /* missing or unparseable meta: unknown type */ }
+  return null;
+}
+
+function scanAgentFile(file, since, untilMs) {
+  const run = { firstTs: null, lastTs: null, firstMs: null, lastMs: null, writes: [], nudgeTs: null, nudgeMs: null };
+  const text = fs.readFileSync(file, 'utf8');
+  const uses = new Map(); // tool_use id -> { tool, ts, ms }
+  const results = new Map(); // tool_use id -> refused?
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    if (line.startsWith('{"type":"api-request-blob"')) continue; // replays history
+    let obj;
+    try { obj = JSON.parse(line); } catch (e) { continue; }
+    if (!obj || typeof obj !== 'object') continue;
+    const content = obj.message && obj.message.content;
+    // Results pair with their tool_use wherever they land.
+    if (obj.type === 'user' && Array.isArray(content)) {
+      for (const b of content) {
+        if (b && b.type === 'tool_result' && typeof b.tool_use_id === 'string' && !results.has(b.tool_use_id)) {
+          results.set(b.tool_use_id, b.is_error === true || resultText(b.content).indexOf(REFUSAL_TEXT) !== -1);
+        }
+      }
+    }
+    const ts = typeof obj.timestamp === 'string' ? obj.timestamp : null;
+    const ms = ts ? Date.parse(ts) : NaN;
+    if (ts === null || !Number.isFinite(ms)) continue; // untimed metadata lines carry no events
+    if (outsideWindow(ts, since, untilMs)) continue;
+    if (run.firstMs === null || ms < run.firstMs) { run.firstMs = ms; run.firstTs = ts; }
+    if (run.lastMs === null || ms > run.lastMs) { run.lastMs = ms; run.lastTs = ts; }
+    if (obj.type === 'assistant' && Array.isArray(content)) {
+      for (const b of content) {
+        if (!b || b.type !== 'tool_use' || (b.name !== 'Edit' && b.name !== 'Write')) continue;
+        const fp = b.input && typeof b.input.file_path === 'string' ? b.input.file_path : '';
+        if (!SUMMARY_PATH_RE.test(fp)) continue;
+        const id = typeof b.id === 'string' ? b.id : 'noid:' + uses.size;
+        if (!uses.has(id)) uses.set(id, { tool: b.name, ts, ms }); // count ids, not lines
+      }
+    }
+    if (run.nudgeMs === null) {
+      let nudge = false;
+      if (obj.type === 'user') nudge = userText(content).indexOf(NUDGE_TEXT) !== -1;
+      else if (obj.type === 'attachment') nudge = JSON.stringify(obj.attachment || '').indexOf(NUDGE_TEXT) !== -1;
+      if (nudge) { run.nudgeMs = ms; run.nudgeTs = ts; }
+    }
+  }
+  for (const [id, u] of uses) {
+    run.writes.push({ tool: u.tool, ts: u.ts, ms: u.ms, refused: results.get(id) === true });
+  }
+  return run;
+}
+
+// Peak number of intervals open at once. At equal instants starts come before ends,
+// so back-to-back runs overlap only when they share an instant.
+function peakConcurrent(intervals) {
+  const ev = [];
+  for (const iv of intervals) { ev.push([iv[0], 0]); ev.push([iv[1], 1]); }
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let open = 0;
+  let peak = 0;
+  for (const e of ev) {
+    if (e[1] === 0) { open += 1; if (open > peak) peak = open; } else open -= 1;
+  }
+  return peak;
+}
+
+function newWorkerCounts() {
+  return {
+    workers: 0, others: 0, unknown: 0, attempted: 0, refused: 0,
+    byTool: { Edit: { a: 0, r: 0 }, Write: { a: 0, r: 0 } },
+    peaks: [], nudges: 0, editedAfter: 0, never: 0,
+  };
+}
+
+function scanWorkerRuns(projDir, since, untilMs) {
+  const w = newWorkerCounts();
+  const sessions = listDir(projDir) || [];
+  for (const s of sessions) {
+    let isDir = false;
+    try { isDir = s.isDirectory(); } catch (err) { isDir = false; }
+    if (!isDir) continue;
+    const subDir = path.join(projDir, s.name, 'subagents');
+    let exists = false;
+    try { exists = fs.statSync(subDir).isDirectory(); } catch (err) { exists = false; }
+    if (!exists) continue;
+    const intervals = [];
+    for (const f of listDir(subDir) || []) {
+      let m = null;
+      try { m = f.isFile() ? AGENT_FILE_RE.exec(f.name) : null; } catch (err) { m = null; }
+      if (!m) continue;
+      const file = path.join(subDir, f.name);
+      let run;
+      try { run = scanAgentFile(file, since, untilMs); } catch (err) { couldNotRead(file, err); continue; }
+      if (run.firstMs === null) continue; // no line inside the window
+      const type = readAgentType(path.join(subDir, 'agent-' + m[1] + '.meta.json'));
+      if (type === null) { w.unknown += 1; continue; }
+      if (!WORKER_TYPE_RE.test(type)) { w.others += 1; continue; }
+      w.workers += 1;
+      intervals.push([run.firstMs, run.lastMs]);
+      for (const wr of run.writes) {
+        w.attempted += 1;
+        if (wr.refused) w.refused += 1;
+        const t = w.byTool[wr.tool];
+        t.a += 1;
+        if (wr.refused) t.r += 1;
+      }
+      if (run.nudgeMs !== null) {
+        w.nudges += 1;
+        if (run.writes.some((wr) => wr.ms > run.nudgeMs)) w.editedAfter += 1; else w.never += 1;
+      }
+    }
+    if (intervals.length) w.peaks.push(peakConcurrent(intervals));
+  }
+  w.peaks.sort((a, b) => b - a);
+  return w;
+}
+
+async function scanTranscriptFile(file, since, untilMs, c) {
   let lastTypedWasClear = false; // per file
   const stream = fs.createReadStream(file, { encoding: 'utf8' });
   const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
@@ -203,9 +376,9 @@ async function scanTranscriptFile(file, since, c) {
     // earlier command, refusal and hook block reappears in each one. Counting
     // them doubled typed commands and nearly tripled stop blocks in the field.
     if (line.startsWith('{"type":"api-request-blob"')) continue;
-    if (since) {
+    if (since || untilMs !== null) {
       const ts = TIMESTAMP_RE.exec(line);
-      if (ts && ts[1].slice(0, 10) < since) continue;
+      if (ts && outsideWindow(ts[1], since, untilMs)) continue;
     }
     if (line.indexOf('<command-name>/') !== -1) {
       TYPED_RE.lastIndex = 0;
@@ -234,7 +407,6 @@ async function scanTranscriptFile(file, since, c) {
         c.skillCallTotal += 1;
       }
     }
-    if (line.indexOf(REFUSAL_TEXT) !== -1) c.refusals += 1;
     // Each block is logged twice: once as the feedback line and once as a
     // stop_hook_summary system line. Count the feedback line only.
     if (line.indexOf(STOP_BLOCK_TEXT) !== -1 &&
@@ -243,7 +415,7 @@ async function scanTranscriptFile(file, since, c) {
   }
 }
 
-async function scanTranscripts(dir, since) {
+async function scanTranscripts(dir, since, untilMs) {
   const projects = [];
   const entries = listDir(dir);
   if (!entries) return projects;
@@ -259,13 +431,18 @@ async function scanTranscripts(dir, since) {
     for (const f of files) {
       const file = path.join(projDir, f.name);
       try {
-        await scanTranscriptFile(file, since, c);
+        await scanTranscriptFile(file, since, untilMs, c);
         c.files += 1;
       } catch (err) {
         couldNotRead(file, err);
       }
     }
-    projects.push({ name: e.name, counts: c });
+    let workers;
+    try { workers = scanWorkerRuns(projDir, since, untilMs); } catch (err) {
+      couldNotRead(projDir, err);
+      workers = newWorkerCounts();
+    }
+    projects.push({ name: e.name, counts: c, workers });
   }
   projects.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return projects;
@@ -297,6 +474,7 @@ async function main() {
   p('- roots: ' + (opts.roots.length ? opts.roots.map((r) => '`' + path.resolve(r) + '`').join(', ') : '(none given)'));
   p('- depth: ' + opts.depth);
   p('- since: ' + (opts.since || '(all time)'));
+  p('- until: ' + (opts.until || '(none)'));
   p('- transcripts: ' + (opts.transcripts ? '`' + path.resolve(opts.transcripts) + '`' : '(not given)'));
   p('- repos found: ' + repos.length);
   p();
@@ -321,7 +499,7 @@ async function main() {
   for (const r of repos) {
     for (const ph of r.phases) {
       const work = ph.plans + ph.runbooks;
-      if (ph.discussion && work === 0) {
+      if (ph.discussion && work === 0 && !r.closedPhases.has(ph.name)) {
         skipped.push('- ' + r.name + ': ' + ph.name + ' — discussed, never planned');
       }
       if (work > ph.summaries) {
@@ -343,7 +521,7 @@ async function main() {
     const stages = {};
     for (const r of metricRepos) {
       for (const rec of r.metricRecords) {
-        if (opts.since && typeof rec.ts === 'string' && rec.ts.slice(0, 10) < opts.since) continue;
+        if (outsideWindow(rec.ts, opts.since, opts.untilMs)) continue;
         const stage = typeof rec.stage === 'string' && rec.stage ? rec.stage : '(no stage)';
         const s = stages[stage] || (stages[stage] = { records: 0, fields: {} });
         s.records += 1;
@@ -402,16 +580,17 @@ async function main() {
   }
 
   let transcriptProjects = null;
+  let workerUnknown = 0;
   if (opts.transcripts) {
     const tdir = path.resolve(opts.transcripts);
     p('## Transcripts (line-pattern counts — may include duplicates)');
     p();
-    transcriptProjects = await scanTranscripts(tdir, opts.since);
+    transcriptProjects = await scanTranscripts(tdir, opts.since, opts.untilMs);
     const t = newCounts();
     for (const pr of transcriptProjects) {
       const c = pr.counts;
       t.files += c.files; t.typedTotal += c.typedTotal; t.skillCallTotal += c.skillCallTotal;
-      t.clear += c.clear; t.clearThenPotion += c.clearThenPotion; t.refusals += c.refusals;
+      t.clear += c.clear; t.clearThenPotion += c.clearThenPotion;
       t.stopBlocks += c.stopBlocks; t.bareContinues += c.bareContinues;
       for (const k of Object.keys(c.typed)) t.typed[k] = (t.typed[k] || 0) + c.typed[k];
       for (const k of Object.keys(c.skillCalls)) t.skillCalls[k] = (t.skillCalls[k] || 0) + c.skillCalls[k];
@@ -426,17 +605,44 @@ async function main() {
     for (const k of Object.keys(t.skillCalls).sort()) p('- skill-tool potion:' + k + ': ' + t.skillCalls[k]);
     p('- /clear: ' + t.clear);
     p('- /clear then potion: ' + t.clearThenPotion);
-    p('- SUMMARY write refusals: ' + t.refusals);
     p('- stop-drift blocks: ' + t.stopBlocks);
     p('- bare continues: ' + t.bareContinues);
     p();
     if (transcriptProjects.length) {
-      p('| project | files | typed potion | skill-tool potion | /clear | /clear then potion | refusals | stop blocks | bare continues |');
-      p('|---|---|---|---|---|---|---|---|---|');
+      p('| project | files | typed potion | skill-tool potion | /clear | /clear then potion | stop blocks | bare continues |');
+      p('|---|---|---|---|---|---|---|---|');
       for (const pr of transcriptProjects) {
         const c = pr.counts;
         p('| ' + [pr.name, c.files, c.typedTotal, c.skillCallTotal, c.clear, c.clearThenPotion,
-          c.refusals, c.stopBlocks, c.bareContinues].join(' | ') + ' |');
+          c.stopBlocks, c.bareContinues].join(' | ') + ' |');
+      }
+      p();
+    }
+
+    p('## Worker transcripts');
+    p();
+    const wt = newWorkerCounts();
+    for (const pr of transcriptProjects) {
+      const w = pr.workers;
+      wt.workers += w.workers; wt.others += w.others; wt.unknown += w.unknown;
+      wt.attempted += w.attempted; wt.refused += w.refused;
+      for (const k of ['Edit', 'Write']) { wt.byTool[k].a += w.byTool[k].a; wt.byTool[k].r += w.byTool[k].r; }
+      wt.nudges += w.nudges; wt.editedAfter += w.editedAfter; wt.never += w.never;
+    }
+    workerUnknown = wt.unknown;
+    p('- worker runs: ' + wt.workers + ' (other subagents: ' + wt.others + ', unknown type: ' + wt.unknown + ')');
+    p('- SUMMARY writes by workers: ' + wt.attempted + ' attempted, ' + wt.refused + ' refused (Edit ' +
+      wt.byTool.Edit.a + '/' + wt.byTool.Edit.r + ', Write ' + wt.byTool.Write.a + '/' + wt.byTool.Write.r + ')');
+    p('- worker-finish nudges: ' + wt.nudges + ' (draft edited after: ' + wt.editedAfter + ', never: ' + wt.never + ')');
+    p();
+    const withRuns = transcriptProjects.filter((pr) => pr.workers.workers + pr.workers.others + pr.workers.unknown > 0);
+    if (withRuns.length) {
+      p('| project | worker runs | SUMMARY writes | refused | max concurrent per session | nudges | edited after |');
+      p('|---|---|---|---|---|---|---|');
+      for (const pr of withRuns) {
+        const w = pr.workers;
+        p('| ' + [pr.name, w.workers, w.attempted, w.refused, w.peaks.length ? w.peaks.join(', ') : '-',
+          w.nudges, w.editedAfter].join(' | ') + ' |');
       }
       p();
     }
@@ -459,10 +665,12 @@ async function main() {
   const badMetric = repos.reduce((n, r) => n + r.badMetricLines, 0);
   p('- Unparseable JSONL lines skipped: ' + badLearn + ' learnings, ' + badMetric + ' metrics.');
   if (!opts.transcripts) {
-    p('- No --transcripts given: command invocations, /clear sequences, refusals and stop blocks were not measured.');
+    p('- No --transcripts given: command invocations, /clear sequences, stop blocks and worker runs were not measured.');
   } else {
     p('- Transcript counts are raw line-pattern matches: quoted or replayed text counts again, sidechain ' +
       'lines are skipped, lines without a timestamp are always counted, and bare continues are best effort.');
+    p('- Worker counts come from subagents/ transcripts and their .meta.json agentType; ' + workerUnknown +
+      ' subagent runs had no readable agentType and are not counted as workers.');
   }
   p('- Unreadable files or directories: ' + unreadable.length + (unreadable.length ? ' (see "Could not read")' : ''));
   p('- Worker worktrees (`-wt-NN`), `node_modules` and `.git` are never entered; a repo deeper than --depth ' +
