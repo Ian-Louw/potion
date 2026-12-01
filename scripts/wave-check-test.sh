@@ -506,6 +506,32 @@ else
   bad "s-two-plan-cycle-badwave" "rc=$rc out=$out"
 fi
 
+# ------------- (t) unclosed frontmatter followed by a body `---` rule
+# The body rule must not be taken as the closing fence: the plan is
+# MALFORMED, never read as wave 1 with no files.
+mkfix
+mkplan PLAN-01.md 01 1 '' 'src/a.js' ''
+printf -- '---\nplan: "02"\nwave: 1\ndepends_on: []\n\n<objective>\nbody\n</objective>\n\n---\n\nfiles_modified: [src/a.js]\n' > "$d/PLAN-02.md"
+run
+if [ "$rc" -eq 1 ] &&
+  has "$out" "MALFORMED PLAN-02.md — frontmatter is not closed" &&
+  has "$out" "RESULT fail conflicts=0 badwave=0 missingdep=0 malformed=1" &&
+  ! has "$out" "RESULT ok"; then
+  ok "t-unclosed-frontmatter-body-rule-malformed"
+else
+  bad "t-unclosed-frontmatter-body-rule-malformed" "rc=$rc out=$out"
+fi
+
+# a runbook whose frontmatter never closes before its `<!--` body comment
+mkfix
+printf -- '---\nplan: "01"\nwave: 1\n<!-- Executed by a HUMAN. -->\n\n## Steps\n\n---\n' > "$d/RUNBOOK-01.md"
+run
+if [ "$rc" -eq 1 ] && has "$out" "MALFORMED RUNBOOK-01.md — frontmatter is not closed"; then
+  ok "t-unclosed-runbook-body-comment-malformed"
+else
+  bad "t-unclosed-runbook-body-comment-malformed" "rc=$rc out=$out"
+fi
+
 # ---------------------------------------------------------------- cleanup
 
 for t in $TMPS; do

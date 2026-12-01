@@ -22,6 +22,7 @@ human gate in the way.
    |---|---|
    | continue-here.md exists | /potion:resume |
    | no DISCUSSION.md for the current phase | /potion:discuss — a human gate; say so and start it with the user |
+   | a PLAN/RUNBOOK file git never tracked (`git ls-files --others --exclude-standard -- '.potion/phases/{NN-slug}/PLAN-*.md' '.potion/phases/{NN-slug}/RUNBOOK-*.md'` prints any) | /potion:plan — an interrupted planner left a partial set: execute none of it; plan the phase again, overwriting the listed files rather than numbering past them |
    | DISCUSSION.md, no PLAN/RUNBOOK | /potion:plan |
    | a plan without its SUMMARY | /potion:execute |
    | all summaries, no VERIFICATION verdict | /potion:verify (in a session that ran execute, prefer /potion:brew so verification gets fresh agents) |

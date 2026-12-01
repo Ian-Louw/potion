@@ -100,6 +100,18 @@ cat > "$SA/agent-e.jsonl" <<'EOF'
 {"type":"assistant","isSidechain":true,"timestamp":"2026-11-20T10:01:00Z","message":{"content":[{"type":"text","text":"done"}]}}
 EOF
 
+# scratchpad and temp transcript folders (Windows %TEMP%, Linux /tmp) —
+# not projects: their execute line and worker run must count nowhere
+for tp in "C--Users-x-AppData-Local-Temp-claude-abc-scratchpad-probe" "-tmp-claude-1000-scratchpad-probe"; do
+  mkdir -p "$TR/$tp/s/subagents"
+  echo '{"type":"user","timestamp":"2026-11-20T10:00:00Z","message":{"content":"<command-name>/potion:execute</command-name>"}}' > "$TR/$tp/s.jsonl"
+  echo '{"agentType":"potion:potion-worker","description":"plan 09"}' > "$TR/$tp/s/subagents/agent-z.meta.json"
+  echo '{"type":"user","isSidechain":true,"timestamp":"2026-11-20T10:00:00Z","message":{"content":"Execute PLAN-09."}}' > "$TR/$tp/s/subagents/agent-z.jsonl"
+done
+# a real project whose folder name merely contains "tmp" — still a project
+mkdir -p "$TR/C--Develop-tmp-tools"
+echo '{"type":"user","timestamp":"2026-11-20T09:00:00Z","message":{"content":"hello"}}' > "$TR/C--Develop-tmp-tools/s.jsonl"
+
 BEFORE=$(cd "$T" && find . | sort)
 OUT=$(node "$SCRIPT" --root "$ROOT" --transcripts "$TR")
 STATUS=$?
@@ -178,6 +190,15 @@ check "n-until-window" $?
 hasline "| proj-one | 3 | 3 | 1 | 2 | 2 | 1 |" \
   && has2 "- worker runs: 2 (other subagents: 1, unknown type: 1)"
 check "o-worker-blob-skipped" $?
+
+# (p) temp folders are skipped and counted under Limits
+hasline "- projects: 2" && ! has "scratchpad-probe" \
+  && hasline "- Scratchpad and temp transcript folders skipped, not counted as projects: 2"
+check "p-temp-folders-not-projects" $?
+
+# (q) a project whose name merely contains tmp is still listed
+has "| C--Develop-tmp-tools | 1 |"
+check "q-tmp-named-project-kept" $?
 
 if [ "$FAILS" -gt 0 ]; then
   echo "---- report output ----"

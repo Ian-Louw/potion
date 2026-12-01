@@ -16,13 +16,17 @@
 // exit-2 stderr is routed on SubagentStop is not confirmed, so it is not
 // relied on here.
 //
-// When it blocks, the transcript tail is also scanned for a background
-// command, Monitor or agent with no completion notice; the reason then names
-// it. A worker that ends its turn to wait for its own background work is
-// stopping, and in a headless session that stop can end the process and the
-// job. A status returned only through SubagentHandback counts when its
-// status block's STATUS: line is CHECKPOINT, BLOCKED or NEEDS_CONTEXT (the
-// payload omits last_assistant_message then).
+// When it blocks, pending background work this worker started is also named
+// in the reason: the payload's background_tasks (in-flight work) when present,
+// filtered to the tasks the worker's transcript shows it started; otherwise
+// the transcript tail is scanned for a background command, Monitor or agent
+// with no completion notice. A worker that ends its turn to wait for its own
+// background work is stopping, and in a headless session that stop can end
+// the process and the job. A return is exempt from the nudge only when its status block's STATUS:
+// line (plain, or markdown-bold `**STATUS:** X`) is CHECKPOINT, BLOCKED or
+// NEEDS_CONTEXT — on both paths, the last assistant message and a final
+// SubagentHandback (the payload omits last_assistant_message then); a status
+// word elsewhere in the prose never exempts it.
 
 const fs = require("fs");
 const path = require("path");
@@ -94,9 +98,10 @@ function resultText(block) {
   return "";
 }
 
-// Labels of background commands, Monitors and agents that have no completion
-// notice and were not stopped with TaskStop.
-function pendingBackground(lines) {
+// The background commands, Monitors and agents the transcript shows this
+// worker starting, and the tool_use / task ids that have since ended (a
+// completion notice, or a TaskStop).
+function backgroundStarts(lines) {
   const starts = new Map(); // tool_use id -> task id (or null)
   const endedUse = new Set();
   const endedTask = new Set();
@@ -124,12 +129,61 @@ function pendingBackground(lines) {
       }
     }
   }
+  return { starts, endedUse, endedTask };
+}
+
+// Labels of background commands, Monitors and agents that have no completion
+// notice and were not stopped with TaskStop.
+function pendingBackground(lines) {
+  const { starts, endedUse, endedTask } = backgroundStarts(lines);
   const pending = [];
   for (const [useId, taskId] of starts) {
     if (endedUse.has(useId) || (taskId && endedTask.has(taskId))) continue;
     pending.push(taskId || useId);
   }
   return pending;
+}
+
+// The payload's background_tasks is the session's in-flight work (the
+// harness schema: "running/pending + backgrounded … empty array when nothing
+// is in flight"; entries {id,type,status,description,command?,agent_type?}).
+// It is session-wide, so only tasks this worker's transcript shows it started
+// count — never the worker itself, a sibling worker or the orchestrator.
+// A start whose task id the transcript does not show is judged by the
+// transcript as before.
+const DONE_STATUS = /^(completed|failed|killed|stopped|cancelled)$/i;
+function pendingFromPayload(tasks, lines) {
+  const { starts, endedUse } = backgroundStarts(lines);
+  const live = new Set();
+  for (const t of tasks) {
+    if (t && typeof t === "object" && !DONE_STATUS.test(String(t.status || ""))) {
+      live.add(String(t.id));
+    }
+  }
+  const pending = [];
+  for (const [useId, taskId] of starts) {
+    if (taskId) {
+      if (live.has(taskId)) pending.push(taskId);
+    } else if (!endedUse.has(useId)) {
+      pending.push(useId);
+    }
+  }
+  return pending;
+}
+
+// The statuses that legitimately leave the draft unfilled.
+const EXEMPT = ["CHECKPOINT", "BLOCKED", "NEEDS_CONTEXT"];
+
+// The status of a CORE status block: the value on the LAST line that starts
+// with `STATUS:`, plain or markdown-bold (`**STATUS:** X`, `**STATUS: X**`).
+// The block ends the message, so the last such line is the block's. A status
+// word anywhere else in the prose is never a status. '' when there is none.
+function blockStatus(text) {
+  let status = "";
+  for (const m of String(text || "").matchAll(/^[ \t]*(?:\*\*)?STATUS:(?:\*\*)?[ \t]*(?:\*\*)?([A-Z_]+)/gm)) {
+    status = m[1];
+  }
+  return status;
 }
 
 function main() {
@@ -163,7 +217,7 @@ function main() {
 
   // 4. These returns legitimately leave the draft unfilled.
   const last = String(payload.last_assistant_message || "");
-  if (/\b(CHECKPOINT|BLOCKED|NEEDS_CONTEXT)\b/.test(last)) process.exit(0);
+  if (EXEMPT.includes(blockStatus(last))) process.exit(0);
 
   // The transcript tail, read lazily and at most once.
   let lines;
@@ -182,15 +236,7 @@ function main() {
       (b) => b && b.type === "tool_use" && b.name === "SubagentHandback"
     );
     const msg = hb ? String((hb.input && hb.input.message) || "") : "";
-    // Only the status block's STATUS: line exempts a handback, never a
-    // status word in the prose. The block ends the message, so the last
-    // STATUS: line is the block's.
-    const statusLines = msg.match(/^[ \t]*STATUS:[ \t]*[A-Z_]+/gm) || [];
-    const status = statusLines.length
-      ? statusLines[statusLines.length - 1].replace(/^[ \t]*STATUS:[ \t]*/, "")
-      : "";
-    handedBack =
-      hb !== undefined && ["CHECKPOINT", "BLOCKED", "NEEDS_CONTEXT"].includes(status);
+    handedBack = hb !== undefined && EXEMPT.includes(blockStatus(msg));
   } catch {
     handedBack = false; // old behaviour: go on to step 5
   }
@@ -203,7 +249,7 @@ function main() {
   // A scan error may only cost the extra sentence, never the block.
   let pending;
   try {
-    pending = pendingBackground(tailLines());
+    pending = Array.isArray(payload.background_tasks) ? pendingFromPayload(payload.background_tasks, tailLines()) : pendingBackground(tailLines());
   } catch {
     pending = [];
   }

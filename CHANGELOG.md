@@ -4,6 +4,58 @@
 > dogfood). Commit hashes and evidence paths cited below refer to that repo's
 > history; this public repo carries one clean commit per release.
 
+## 1.19.4 — 2026-12-01
+
+A burrs patch: every defect the phase 23–26 verifiers left in the Fog is
+fixed. Each fix came with a test written first and shown to fail with the
+fix reverted, plus a permanent witness check in `learnings.jsonl`. No new
+features.
+
+### Fixed
+- `hooks/worker-finish.js`: one status-line parser now serves both exemption
+  paths. A worker is exempt from the unfilled-draft check only when its status
+  block's `STATUS:` line says CHECKPOINT, BLOCKED or NEEDS_CONTEXT, in plain or
+  markdown-bold form (`**STATUS:** BLOCKED`). The same words in prose no longer
+  exempt it on the `last_assistant_message` path. (205a120)
+- `hooks/worker-finish.js` reads pending background work from the payload's
+  `background_tasks` array first, and falls back to the transcript scan.
+  (d67786a)
+- `hooks/scrub-commit.js` size-checks untracked `.potion/` files, as its
+  secret checks already scan them. A one-command `git add . && git commit` can
+  no longer slip a new file over 256 KB past the cap. (2b55f11)
+- `scripts/install-repo-hooks.sh` replaces a hook without `--force` only when
+  it is potion's exact old two-line shim. A hook that merely mentions or
+  chains to the legacy mirror is refused (exit 1) and kept. (7608dd9)
+- `scripts/field-evidence.js` no longer counts Claude scratchpad and temp
+  folders as projects: 24 such folders were dropped on the phase-26 window
+  (79 → 55 projects), with the worker rows unchanged. (28ea991)
+- `scripts/wave-check.js` reports a plan whose frontmatter never closes as
+  MALFORMED, instead of reading its body as frontmatter. A run over 1,037
+  plans flagged none that passed before. (d6f4529)
+- `/potion:next` and `/potion:execute` send plan files that exist on disk
+  but were never committed (an interrupted planner) back to `/potion:plan`,
+  never executing the partial set. `skills/execute` stays at 150 lines.
+  (eee8020)
+
+### Tests
+- `scripts/hooks-test.sh`: case f's `LINES` variable, which shadowed a shell
+  special variable, is renamed `STATE_LINES`; new cases ac–ah cover the status
+  parser and the payload's background tasks. (26f7444, 205a120, d67786a)
+- `scripts/scrub-test.sh` cases g–k, `scripts/field-evidence-test.sh`
+  assertions p and q, `scripts/wave-check-test.sh` case t, and the new
+  `scripts/interrupted-plan-test.sh`. (2b55f11, 7608dd9, 28ea991, d6f4529,
+  eee8020)
+- Nine witness checks added to `learnings.jsonl`, and the phase-26 handback
+  status check re-pinned; ci-verify now runs 43 checks. (26f7444, 4eb959c,
+  c843f71, 3facd76, 88cd851)
+
+### Potion records
+- Phase 27 discussion, plans, summaries, merges, verification (pass at cycle
+  1: runtime 13/13, blind static 28/28) and metrics. (cffdad9, 06a206a,
+  5e95127, b8da8fc, 3c6175b, e3a43a5, 3bdf4a1, 8a6ffca, 20ce462, bdffaa1,
+  d25a934, a699280, 32f5186, 6b2fcb4, e0e4520, e52d8f9, 6d8e893, 9cbc547,
+  49f569c, f64507d, c75a7b2), and the spec merge of its 7 deltas (df71ce6).
+
 ## 1.19.3 — 2026-12-01
 
 Fixes the three failures found by field evidence 4. The stop hook no longer

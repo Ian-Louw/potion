@@ -33,6 +33,10 @@ const SIDECHAIN_TEXT = '"isSidechain":true';
 const USER_LINE_TEXT = '"type":"user"';
 const BARE_CONTINUE_RE = /"content":"\s*(?:go|continue|proceed|go on)\s*[.!?]*\s*"/i;
 const TIMESTAMP_RE = /"timestamp":"([^"]+)"/;
+// Transcript folders of temp locations — where Claude scratchpads live —
+// are not projects: Windows %TEMP%, /tmp, macOS /var/folders.
+const TEMP_PROJECT_RE = /-AppData-Local-Temp(-|$)|^-tmp(-|$)|^-(private-)?var-folders(-|$)/i;
+const skippedTemp = []; // transcript folder names skipped as temp
 
 const unreadable = []; // { where, why }
 
@@ -423,6 +427,7 @@ async function scanTranscripts(dir, since, untilMs) {
     let isDir = false;
     try { isDir = e.isDirectory(); } catch (err) { isDir = false; }
     if (!isDir) continue;
+    if (TEMP_PROJECT_RE.test(e.name)) { skippedTemp.push(e.name); continue; }
     const projDir = path.join(dir, e.name);
     const files = (listDir(projDir) || []).filter((f) => {
       try { return f.isFile() && f.name.endsWith('.jsonl'); } catch (err) { return false; }
@@ -671,6 +676,7 @@ async function main() {
       'lines are skipped, lines without a timestamp are always counted, and bare continues are best effort.');
     p('- Worker counts come from subagents/ transcripts and their .meta.json agentType; ' + workerUnknown +
       ' subagent runs had no readable agentType and are not counted as workers.');
+    p('- Scratchpad and temp transcript folders skipped, not counted as projects: ' + skippedTemp.length);
   }
   p('- Unreadable files or directories: ' + unreadable.length + (unreadable.length ? ' (see "Could not read")' : ''));
   p('- Worker worktrees (`-wt-NN`), `node_modules` and `.git` are never entered; a repo deeper than --depth ' +

@@ -12,8 +12,10 @@
 # the host repo's package.json sets "type": "module"; a legacy
 # .potion/scripts/pre-commit.js from an older install is removed. Refuses to
 # overwrite an existing pre-commit hook unless --force is given — never
-# clobber a host repo's hooks. The one exception is potion's own old shim
-# (it points at the legacy .js mirror): that is replaced without --force.
+# clobber a host repo's hooks. The one exception is potion's own old shim,
+# matched by its exact content: that is replaced without --force. A host
+# hook that merely mentions or chains to the legacy mirror needs --force,
+# and while it stays, the legacy mirror is kept.
 
 set -u
 
@@ -25,30 +27,47 @@ gitdir=$(git rev-parse --git-dir 2>/dev/null) || {
   exit 1
 }
 
-# (2) copy the potion-owned scripts into .potion/scripts/
+# (2) decide about an existing hook before touching anything it may run
+hookpath="$gitdir/hooks/pre-commit"
+legacy_shim='#!/bin/sh
+exec node "$(git rev-parse --show-toplevel)/.potion/scripts/pre-commit.js"'
+hook=new
+if [ -e "$hookpath" ]; then
+  if [ "${1:-}" = "--force" ]; then
+    hook=forced
+  elif [ "$(tr -d '\r' <"$hookpath" 2>/dev/null)" = "$legacy_shim" ]; then
+    hook=legacy
+  else
+    hook=foreign
+  fi
+fi
+
+# (3) copy the potion-owned scripts into .potion/scripts/
 mkdir -p .potion/scripts
 cp "$dir/repo-hooks/potion-pre-commit.js" .potion/scripts/pre-commit.cjs
 echo "installed .potion/scripts/pre-commit.cjs"
 if [ -e .potion/scripts/pre-commit.js ]; then
-  rm -f .potion/scripts/pre-commit.js
-  echo "removed legacy .potion/scripts/pre-commit.js"
+  if [ "$hook" = foreign ]; then
+    echo "kept legacy .potion/scripts/pre-commit.js (the existing pre-commit hook may run it)"
+  else
+    rm -f .potion/scripts/pre-commit.js
+    echo "removed legacy .potion/scripts/pre-commit.js"
+  fi
 fi
 cp "$dir/ci-verify.sh" .potion/scripts/ci-verify.sh
 echo "installed .potion/scripts/ci-verify.sh"
 
-# (3) never clobber an existing host hook without --force — except potion's
-# own old shim, recognised by its reference to the legacy .js mirror
-hookpath="$gitdir/hooks/pre-commit"
-if [ -e "$hookpath" ] && [ "${1:-}" != "--force" ]; then
-  if grep -qF '.potion/scripts/pre-commit.js' "$hookpath" 2>/dev/null; then
-    echo "replacing potion's legacy pre-commit shim"
-  else
-    echo "refusing to overwrite existing pre-commit hook (use --force)" >&2
-    exit 1
-  fi
+# (4) never clobber an existing host hook without --force — except
+# potion's own old shim, matched by its exact content
+if [ "$hook" = foreign ]; then
+  echo "refusing to overwrite existing pre-commit hook (use --force)" >&2
+  exit 1
+fi
+if [ "$hook" = legacy ]; then
+  echo "replacing potion's legacy pre-commit shim"
 fi
 
-# (4) write the shim
+# (5) write the shim
 mkdir -p "$gitdir/hooks"
 cat > "$hookpath" <<'SHIM'
 #!/bin/sh

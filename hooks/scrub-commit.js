@@ -268,6 +268,13 @@ function main() {
       if (t) sizeCandidates.add(t);
     }
   }
+  // Untracked .potion/ files too: in `git add X && git commit` the add has
+  // not run when this hook fires, so a new file is in neither diff (the
+  // secret legs above already read these files).
+  for (const line of untracked.split("\n")) {
+    const t = line.trim();
+    if (t) sizeCandidates.add(t);
+  }
   for (const name of sizeCandidates) {
     try {
       const st = fs.statSync(path.join(cwd, name));

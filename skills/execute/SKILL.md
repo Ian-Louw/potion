@@ -22,12 +22,12 @@ against this block; fix in place, or regenerate — at most once.
 
 ## Steps
 
-1. **Discover.** Read STATE.md Position — the target phase is the current
-   phase (or the explicit argument if given). List `PLAN-*.md` AND
-   `RUNBOOK-*.md` ONLY in that phase's directory. A unit with a matching
-   `SUMMARY-*.md` (same NN) is already complete — skip it, either kind; a
-   `SUMMARY-NN.draft.md` never counts. Completion state is derived from
-   artifact existence, never from a status field.
+1. **Discover.** Read STATE.md Position — the target phase is the current phase (or the explicit
+   argument if given). List `PLAN-*.md` AND `RUNBOOK-*.md` ONLY in that phase's directory. A unit
+   with a matching `SUMMARY-*.md` (same NN) is already complete — skip it, either kind; a
+   `SUMMARY-NN.draft.md` never counts. Completion state is derived from artifact existence, never
+   from a status field. A listed file that `git ls-files` does not track was never committed: an
+   interrupted planner — execute nothing, run /potion:plan.
 
 2. **Wave up.** Group remaining plans by `wave` frontmatter. First run
    `node ${CLAUDE_PLUGIN_ROOT}/scripts/wave-check.js {phase dir}`: any

@@ -171,6 +171,88 @@ else
   esac
 fi
 
+# ---- (g) oversize-untracked: a new 300 KB file the same command adds ----
+name="oversize-untracked"
+new_repo
+mkdir -p .potion/phases/01-x/evidence
+head -c 307200 /dev/zero | tr '\0' 'a' > .potion/phases/01-x/evidence/big.txt
+payload='{"tool_name":"Bash","tool_input":{"command":"git add . && git commit -m fixture"}}'
+out=$(printf '%s' "$payload" | node "$scrub" 2>&1)
+rc=$?
+if [ "$rc" -ne 2 ]; then
+  fail "$name" "scrubber exit $rc, expected 2 (block): $out"
+else
+  case "$out" in
+    *"big.txt is 300 KB"*"Remedy: this whole command was rejected"*) pass "$name" ;;
+    *) fail "$name" "blocked without the size message and remedy: $out" ;;
+  esac
+fi
+
+# ---- (h) untracked-outside-potion: never size-checked ------------------
+name="untracked-outside-potion"
+new_repo
+head -c 307200 /dev/zero | tr '\0' 'a' > big.txt
+out=$(printf '%s' "$payload" | node "$scrub" 2>&1)
+rc=$?
+if [ "$rc" -eq 0 ]; then pass "$name"; else fail "$name" "scrubber exit $rc, expected 0: $out"; fi
+
+# ---- (i) install-refuses-chaining-host-hook ------------------------------
+name="install-refuses-chaining-host-hook"
+new_repo
+mkdir -p .potion/scripts
+cp "$root/scripts/repo-hooks/potion-pre-commit.js" .potion/scripts/pre-commit.js
+hook="$(git rev-parse --git-dir)/hooks/pre-commit"
+mkdir -p "$(dirname "$hook")"
+cat > "$hook" <<'HOSTHOOK'
+#!/bin/sh
+# host hook: the project's own check, then potion's legacy mirror
+echo "host check"
+node "$(git rev-parse --show-toplevel)/.potion/scripts/pre-commit.js" || exit 1
+HOSTHOOK
+before=$(cat "$hook")
+inst=$(sh "$install" 2>&1)
+rc=$?
+if [ "$rc" -ne 1 ]; then
+  fail "$name" "install exit $rc, expected 1 (refusal): $inst"
+elif [ "$(cat "$hook")" != "$before" ]; then
+  fail "$name" "the host hook was changed"
+elif [ ! -f .potion/scripts/pre-commit.js ]; then
+  fail "$name" "the legacy mirror the host hook runs was removed"
+else
+  case "$inst" in
+    *"refusing to overwrite existing pre-commit hook (use --force)"*) pass "$name" ;;
+    *) fail "$name" "refused without the --force message: $inst" ;;
+  esac
+fi
+
+# ---- (j) install-force-replaces-chaining-host-hook (same repo) -----------
+name="install-force-replaces-chaining-host-hook"
+if ! sh "$install" --force >/dev/null 2>&1; then
+  fail "$name" "install --force failed"
+elif ! grep -q 'pre-commit\.cjs' "$hook"; then
+  fail "$name" "--force did not write the .cjs shim"
+elif [ -e .potion/scripts/pre-commit.js ]; then
+  fail "$name" "legacy mirror still present after --force"
+else
+  pass "$name"
+fi
+
+# ---- (k) legacy-shim-crlf: potion's old shim with CRLF is still replaced --
+name="legacy-shim-crlf"
+new_repo
+mkdir -p .potion/scripts
+cp "$root/scripts/repo-hooks/potion-pre-commit.js" .potion/scripts/pre-commit.js
+hook="$(git rev-parse --git-dir)/hooks/pre-commit"
+mkdir -p "$(dirname "$hook")"
+printf '#!/bin/sh\r\nexec node "$(git rev-parse --show-toplevel)/.potion/scripts/pre-commit.js"\r\n' > "$hook"
+if ! sh "$install" >/dev/null 2>&1; then
+  fail "$name" "install refused potion's own old shim with CRLF endings"
+elif ! grep -q 'pre-commit\.cjs' "$hook" || [ -e .potion/scripts/pre-commit.js ]; then
+  fail "$name" "shim not replaced or legacy mirror not removed"
+else
+  pass "$name"
+fi
+
 cd "$root" || exit 1
 [ "$fails" -eq 0 ] || exit 1
 exit 0

@@ -100,10 +100,10 @@ expect_exit0 "$SD" "$SD_PAYLOAD" "e stop-drift: SUMMARY-01.md present passes"
   head -c 13000 /dev/zero | tr '\0' 'x'
   printf '\nl6\nl7\nl8\nl9\nl10\n'
 } >"$R/.potion/STATE.md"
-LINES=$(wc -l <"$R/.potion/STATE.md" | tr -d ' ')
+STATE_LINES=$(wc -l <"$R/.potion/STATE.md" | tr -d ' ')
 run "$SD" "$SD_PAYLOAD"
-if [ "$LINES" -ne 10 ]; then
-  fail "f stop-drift: byte cap" "fixture has $LINES lines, wanted 10"
+if [ "$STATE_LINES" -ne 10 ]; then
+  fail "f stop-drift: byte cap" "fixture has $STATE_LINES lines, wanted 10"
 elif [ "$CODE" -ne 2 ]; then
   fail "f stop-drift: byte cap" "exit $CODE, wanted 2"
 elif ! grep -qF 'bytes (cap 12000)' "$T/err"; then
@@ -278,7 +278,7 @@ fi
 
 # (k) unfilled draft, CHECKPOINT return
 expect_silent "k worker-finish: unfilled draft + CHECKPOINT passes" \
-  "$(wf_payload potion:potion-worker false 'CHECKPOINT: need a human')"
+  "$(wf_payload potion:potion-worker false 'Paused at task 2.\nSTATUS: CHECKPOINT')"
 
 # (l) some other agent type
 expect_silent "l worker-finish: agent_type Explore passes" \
@@ -382,6 +382,68 @@ if blocks "$(wf_payload potion:potion-worker false 'Handing back.' "$TN/tr-ab.js
   pass "ab worker-finish: DONE handback mentioning BLOCKED in prose still blocks"
 else
   fail "ab worker-finish: DONE handback mentioning BLOCKED in prose" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (ac) a DONE return whose prose mentions BLOCKED and NEEDS_CONTEXT still
+# blocks: only the status block's STATUS: line exempts a return.
+if blocks "$(wf_payload potion:potion-worker false 'Task 2 was BLOCKED by a stale lock until I removed it; no NEEDS_CONTEXT.\nSTATUS: DONE')"; then
+  pass "ac worker-finish: DONE return mentioning BLOCKED in prose still blocks"
+else
+  fail "ac worker-finish: DONE return mentioning BLOCKED in prose" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (ad) a markdown-bold **STATUS:** BLOCKED handback passes
+wf_transcript tr-ad.jsonl <<'EOF'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_hb3","name":"SubagentHandback","input":{"message":"Stuck on the migration lock.\n**STATUS:** BLOCKED\nPLAN: 01\nCOMMITS: none\nVERIFY: n/a - blocked\nDEVIATIONS: 0\nCONCERNS: 1\nNEEDS: the lock owner"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_hb3","content":"ok"}]}}
+EOF
+expect_silent "ad worker-finish: **STATUS:** BLOCKED via SubagentHandback passes" \
+  "$(wf_payload potion:potion-worker false 'Handing back.' "$TN/tr-ad.jsonl")"
+
+# (ae) markdown-bold status lines in the last message pass
+expect_silent "ae worker-finish: **STATUS:** NEEDS_CONTEXT last message passes" \
+  "$(wf_payload potion:potion-worker false 'Missing the API key.\n**STATUS:** NEEDS_CONTEXT')"
+expect_silent "ae worker-finish: **STATUS: CHECKPOINT** last message passes" \
+  "$(wf_payload potion:potion-worker false 'Paused at task 2.\n**STATUS: CHECKPOINT**')"
+
+# wf_payload_bg <transcript> <background_tasks JSON>: a stop whose payload
+# carries the harness's background_tasks array.
+wf_payload_bg() {
+  printf '{"cwd":"%s","stop_hook_active":false,"agent_type":"potion:potion-worker","agent_id":"a1","agent_transcript_path":"%s","last_assistant_message":"%s","background_tasks":%s}' \
+    "$WN" "$1" "$X_MSG" "$2"
+}
+
+# (af) the payload says nothing is in flight: bx1 (started, no notice in the
+# transcript) is not named — the payload wins over the transcript
+if blocks "$(wf_payload_bg "$TN/tr-x.jsonl" '[]')" &&
+  ! grep -qF 'still running' "$T/out" &&
+  grep -q 'return CHECKPOINT or BLOCKED instead\."}$' "$T/out"; then
+  pass "af worker-finish: empty background_tasks leaves the old reason"
+else
+  fail "af worker-finish: empty background_tasks" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (ag) the payload lists bx1 in flight although the transcript has its
+# notice; it also lists the worker itself and a job this worker never started
+BG_AG='[{"id":"a1","type":"subagent","status":"running","description":"the worker itself","agent_type":"potion:potion-worker"},{"id":"bx1","type":"shell","status":"running","description":"sleep 90","command":"sleep 90"},{"id":"bz9","type":"shell","status":"running","description":"another agent job","command":"sleep 5"}]'
+if blocks "$(wf_payload_bg "$TN/tr-y.jsonl" "$BG_AG")" &&
+  grep -qF 'background task bx1 is still running' "$T/out" &&
+  ! grep -qF 'bz9' "$T/out" && ! grep -qF 'background tasks' "$T/out"; then
+  pass "ag worker-finish: background_tasks names only the worker's own in-flight task"
+else
+  fail "ag worker-finish: background_tasks ownership" "exit $CODE, stdout: $(cat "$T/out")"
+fi
+
+# (ah) a background agent whose task id the transcript never shows is
+# still judged by the transcript (no notice → named by its tool_use id)
+wf_transcript tr-ah.jsonl <<'EOF'
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ag1","name":"Agent","input":{"prompt":"run the slow probe","run_in_background":true}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_ag1","content":"Async agent launched."}]}}
+EOF
+if blocks "$(wf_payload_bg "$TN/tr-ah.jsonl" '[]')" && grep -qF 'toolu_ag1' "$T/out"; then
+  pass "ah worker-finish: a start with no task id falls back to the transcript"
+else
+  fail "ah worker-finish: start with no task id" "exit $CODE, stdout: $(cat "$T/out")"
 fi
 
 if [ "$FAILS" -gt 0 ]; then

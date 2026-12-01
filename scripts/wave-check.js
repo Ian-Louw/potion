@@ -13,9 +13,10 @@
 // widths (it will not run again).
 //
 // A unit still to run that cannot be read is MALFORMED and fails the check:
-// a frontmatter that never closes (or does not open the file), a missing or
-// non-positive-integer wave, a `plan:` that disagrees with the file name, two
-// files claiming one number (PLAN-01 and RUNBOOK-01, or PLAN-1 and PLAN-01),
+// a frontmatter that never closes (or does not open the file — body text (a
+// line starting with `<`) before the closing `---` means it never closed), a
+// missing or non-positive-integer wave, a `plan:` that disagrees with the file
+// name, two files claiming one number (PLAN-01 and RUNBOOK-01, or PLAN-1 and PLAN-01),
 // or a PLAN-/RUNBOOK- file whose name is not <NN>.md (PLAN-04b.md would never
 // run). A unit with no readable wave is left out of waves and exclusivity.
 //
@@ -105,6 +106,8 @@ function clean(items) {
 
 // The lines between an opening `---` (the first non-empty line) and the next
 // `---` line; null when the frontmatter does not open the file or never closes.
+// Reaching body text (a column-0 `<` line) before the closing `---` means it
+// never closed: a later `---` there is a body rule, not the fence.
 function frontmatterLines(text) {
   const lines = text.replace(/^﻿/, '').split(/\r?\n/);
   let start = 0;
@@ -112,6 +115,10 @@ function frontmatterLines(text) {
   if (start >= lines.length || lines[start].trim() !== '---') return null;
   for (let i = start + 1; i < lines.length; i++) {
     if (lines[i].trim() === '---') return lines.slice(start + 1, i);
+    // A column-0 `<` line (`<objective>`, `<!-- … -->`) is plan or runbook
+    // body: the frontmatter ended without its closing fence, and a later
+    // `---` is a body rule, not the fence.
+    if (lines[i][0] === '<') return null;
   }
   return null;
 }
