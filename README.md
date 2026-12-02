@@ -5,11 +5,25 @@
   <img alt="Potion — the magic potion for Claude Code. Plans are prompts, disk is memory, evidence or it didn't happen." src="assets/hero-light.svg" width="880">
 </picture>
 
+<br/><br/>
+
+**A lean, closed-loop project framework for Claude Code.**<br/>
+The best of GSD, Superpowers and gstack — without the ceremony.
+
 <br/>
 
-[![License](https://img.shields.io/github/license/Ian-Louw/potion)](LICENSE) [![Release](https://img.shields.io/github/v/release/Ian-Louw/potion)](https://github.com/Ian-Louw/potion/releases) ![Skills](https://img.shields.io/badge/skills-17-blueviolet) ![Agents](https://img.shields.io/badge/agents-2-blueviolet) ![Hooks](https://img.shields.io/badge/hooks-6-blueviolet) ![Brewed with itself](https://img.shields.io/badge/brewed_with-itself-8A2BE2)
+[![Release](https://img.shields.io/github/v/release/Ian-Louw/potion?style=flat-square&color=7C3AED&label=release)](https://github.com/Ian-Louw/potion/releases)
+[![License](https://img.shields.io/github/license/Ian-Louw/potion?style=flat-square&color=7C3AED)](LICENSE)
+![Skills](https://img.shields.io/badge/skills-17-7C3AED?style=flat-square)
+![Agents](https://img.shields.io/badge/agents-2-7C3AED?style=flat-square)
+![Hooks](https://img.shields.io/badge/hook_events-6-7C3AED?style=flat-square)
+![Brewed with itself](https://img.shields.io/badge/brewed_with-itself-34D399?style=flat-square)
+
+[**Quickstart**](#-quickstart) · [**How it works**](#-closed-loops-by-design) · [**Commands**](#-commands) · [**Philosophy**](PHILOSOPHY.md) · [**Changelog**](CHANGELOG.md)
 
 </div>
+
+<br/>
 
 ```mermaid
 graph LR
@@ -18,155 +32,163 @@ graph LR
   verify -->|"gaps (≤3 cycles)"| plan
 ```
 
-Plus utilities: `/potion:pause` · `/potion:resume` · `/potion:learn` ·
-`/potion:investigate` · `/potion:pair` · `/potion:update` ·
-`/potion:consolidate` · `/potion:doctor` (read-only health check) ·
-`/potion:evidence` (repeatable field-evidence pass) · `/potion:next` (runs
-whatever step is next) — and **`/potion:brew`** runs the whole crank
-end-to-end, stopping only at human gates.
+<table>
+<tr>
+<td width="33%" valign="top">
 
-**Seventeen skills. Two agents. Six hook events.** No ceremony. Potion brews
-itself — every release was developed in a potion-managed repo, and it
-red-teamed its own verifier with five seeded defects. It caught all five.
+### 📜 Plans are prompts
+A `PLAN.md` is run verbatim by a fresh agent. If a plan needs interpreting, it's a bad plan.
 
-## ⚡ Why
+</td>
+<td width="33%" valign="top">
 
-A lean project framework distilled from the best of
-[GSD](https://github.com/gsd-build/get-shit-done),
-[Superpowers](https://github.com/obra/superpowers), and gstack — minus their
-combined ~1MB of ceremony. Each got one thing profoundly right:
+### 🧪 Disk is memory
+Progress is derived from which artifacts exist — never from a status field. State can't drift when it's computed.
 
-| Framework | ✅ Kept | ❌ Cut |
+</td>
+<td width="33%" valign="top">
+
+### 🕵️ Evidence or it didn't happen
+A blind verifier checks the work. "Should work now" is not a state of the world.
+
+</td>
+</tr>
+</table>
+
+> [!NOTE]
+> **Built with itself.** Potion is developed in a Potion-managed working repo — the loop brewed
+> [every release](https://github.com/Ian-Louw/potion/releases). Then it red-teamed its own verifier with
+> five seeded defects behind a sealed answer key. **It caught all five** — and flagged the fabricated
+> "verified live" claims unprompted.
+
+<br/>
+
+## ⚡ Why Potion
+
+Three frameworks each got one thing profoundly right — and buried it under ~1 MB of ceremony.
+Potion keeps the mechanisms and cuts the mass.
+
+| | ✅ Kept | ❌ Cut |
 |---|---|---|
-| **GSD** | ✅ durable disk state<br/>✅ goal-backward planning<br/>✅ mechanical verification | ❌ 27 commands<br/>❌ milestone bureaucracy<br/>❌ 625KB of prompts |
-| **Superpowers** | ✅ skill-writing craft<br/>✅ Iron Laws, rationalization counters | ❌ ceremony on trivial tasks |
-| **gstack** | ✅ evidence-based verification<br/>✅ circuit breakers<br/>✅ compounding learnings | ❌ 48 skills<br/>❌ duplicated preambles |
+| [**GSD**](https://github.com/gsd-build/get-shit-done) | durable disk state · goal-backward planning · mechanical verification | 27 commands · milestone bureaucracy · 625 KB of prompts |
+| [**Superpowers**](https://github.com/obra/superpowers) | skill-writing craft · Iron Laws · rationalization counters | ceremony on trivial tasks |
+| **gstack** | evidence-based verification · circuit breakers · compounding learnings | 48 skills · duplicated preambles |
 
-Potion keeps the mechanisms and cuts the mass. Every skill is under ~150 lines.
-Shared rules live in **one** core document. Enforcement lives in state files and
-verification ladders, not in ALL-CAPS pleading.
+Every skill is under ~150 lines. Shared rules live in **one** core document ([`core/CORE.md`](core/CORE.md)).
+Enforcement lives in state files and verification ladders — not in ALL-CAPS pleading.
 
-## The five laws that matter most
+<details>
+<summary><b>The five laws that matter most</b> — five of eleven; the full canon is in <a href="PHILOSOPHY.md">PHILOSOPHY.md</a></summary>
 
-(five of eleven — the full canon with rationale is in [PHILOSOPHY.md](PHILOSOPHY.md))
+<br/>
 
-1. **The filesystem is the memory** (Law 1). Progress is derived from which artifacts exist,
-   never from a status field. State can't drift when it's computed from disk.
-2. **Plans are prompts** (Law 2). A PLAN.md is executed verbatim by a fresh agent. If a plan
-   needs interpreting, it's a bad plan.
-3. **Goal-backward beats forward** (Law 3). Don't ask "what should we build?" Ask "what must
-   be TRUE when we're done?" — then derive what must exist and what must be wired.
-4. **Evidence before claims** (Law 4). "Should work now" is not a state of the world.
-   Confidence is not evidence. Run it, read the output, then speak.
-5. **Less is more** (Law 10). One skill per failure mode. If a skill doesn't prevent a real,
-   observed failure, it doesn't ship.
+1. **The filesystem is the memory** (Law 1). Progress is derived from which artifacts exist, never from a status field.
+2. **Plans are prompts** (Law 2). A PLAN.md is executed verbatim by a fresh agent.
+3. **Goal-backward beats forward** (Law 3). Don't ask "what should we build?" Ask "what must be TRUE when we're done?" — then derive what must exist and what must be wired.
+4. **Evidence before claims** (Law 4). Confidence is not evidence. Run it, read the output, then speak.
+5. **Less is more** (Law 10). One skill per failure mode. If a skill doesn't prevent a real, observed failure, it doesn't ship.
 
-Full rationale in [PHILOSOPHY.md](PHILOSOPHY.md). Shared rules every skill inherits
-are in [core/CORE.md](core/CORE.md).
+</details>
 
-## Quickstart: your first brew
+<br/>
 
-Install the plugin (needs `node` on PATH):
+## 🚀 Quickstart
+
+**Install** — the only runtime dependency is `node` on PATH (for the hooks):
 
 ```bash
 /plugin marketplace add Ian-Louw/potion
 /plugin install potion@potion
 ```
 
-The toy project: a CLI guess-the-number game in Node — plain `stdin`, no
-framework, so every step has a real command to run. Make it a repo (Potion
-requires git — commits are its ground truth):
+**Try it on a toy** — a CLI guess-the-number game in Node: plain `stdin`, no framework, so every step has
+a real command to run. Potion requires git — commits are its ground truth.
 
 ```bash
 mkdir guess && cd guess && git init
 ```
 
-**1. `/potion:init`** — answer a few questions about goals and scope. You get:
-
-```
-.potion/
-├── PROJECT.md    # goals, key decisions, out-of-scope
-└── STATE.md      # position digest — where you are, always current
-```
-
-**2. `/potion:discuss`** — lock the decisions before any planning. For the toy:
-you decide "stdin interface, no deps" and it lands in DISCUSSION.md under
-**Decisions** — from here on it's binding, not a suggestion an agent can drift
-past.
-
-**3. `/potion:plan`** — a goal-backward plan appears:
-
-```
-.potion/phases/01-core-game/
-├── DISCUSSION.md
-└── PLAN-01.md
-```
-
-The plan's frontmatter is its contract — `must_haves` lists what must be
-**TRUE** when done, what must **EXIST** on disk, and what must be **WIRED**
-together (the `key_links`).
-
-**4. `/potion:execute`** — a fresh worker reads PLAN-01.md verbatim and runs
-it: one atomic commit per task, deviations handled by four fixed rules. When
-it finishes, `SUMMARY-01.md` appears next to the plan — the summary's
-existence *is* the completion record; there is no status field to drift.
-
-**5. `/potion:verify`** — the four-step protocol: deterministic checks, a
-blind static audit (the auditor is told nothing about what the worker
-claimed), runtime evidence, verdict. For the toy that means actually playing
-a round of guess-the-number and saving the transcript:
-
-```
-.potion/phases/01-core-game/
-├── PLAN-01.md
-├── SUMMARY-01.md
-├── VERIFICATION.md            # verdict: pass
-└── evidence/
-    └── 01-game-transcript.txt
-```
+| Step | You run | What lands on disk |
+|:---:|---|---|
+| **1** | `/potion:init` — answer a few questions about goals and scope | `.potion/PROJECT.md` (goals, key decisions, out-of-scope) and `.potion/STATE.md` (where you are, always current) |
+| **2** | `/potion:discuss` — lock the decisions before any planning, e.g. *"stdin interface, no deps"* | `phases/01-core-game/DISCUSSION.md` — binding from here on, not a suggestion an agent can drift past |
+| **3** | `/potion:plan` — a goal-backward plan | `PLAN-01.md`, whose `must_haves` list what must be **TRUE**, what must **EXIST**, and what must be **WIRED** |
+| **4** | `/potion:execute` — a fresh worker runs the plan verbatim, one atomic commit per task | `SUMMARY-01.md` — its existence *is* the completion record |
+| **5** | `/potion:verify` — deterministic checks, a blind static audit, runtime evidence, verdict | `VERIFICATION.md` (`verdict: pass`) and `evidence/01-game-transcript.txt` from actually playing a round |
 
 `verdict: pass` — that's not the agent's opinion, that's the ladder.
 
-**Auto mode:** from here, **`/potion:brew`** automates the crank — plan →
-execute → verify → gap-cycle in one command, from a discussed phase to a
-verification verdict. Decisions stay yours, so brew refuses to run without a
-locked DISCUSSION.md. Planning and verification run in fresh subagents, so
-there is no `/clear` between steps, and each stage's agents hand back to the
-session on their own, so there is no typing "go". Every human gate still stops
-it and it never ships. At the end it prints a **Usage** report (plans, agents,
-waves, verify cycles, time — `scripts/metrics.js report`). Nothing in potion
-keeps a session running: if a run ever idles, `/potion:next` (or "go") picks
-up the next step.
-Running it headless? Use `claude -p "/potion:brew headless"` and set
-`CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`. A print-mode run ends when the
-session's turn ends, so `headless` makes brew keep every agent in the
-foreground until a verdict or a human gate; the variable stops print mode
-cutting off a subagent ten minutes after the last turn.
+### 🫧 Or let it brew
 
-Waves size themselves to the machine: before each wave `scripts/mem-cap.js`
-reads free memory and allows one to six workers at once (1.5 GB kept in
-reserve, one worker per 1.25 GB above it).
+**`/potion:brew`** automates the crank — plan → execute → verify → gap-cycle in one command, from a
+discussed phase to a verification verdict. Decisions stay yours: brew refuses to run without a locked
+`DISCUSSION.md`, every human gate still stops it, and it never ships. At the end it prints a **Usage**
+report (plans, agents, waves, verify cycles, time).
 
-**Advisor (optional):** if you enable Claude Code's advisor — `/advisor opus`,
-or `"advisorModel"` in settings — brew asks it for a second opinion at three
-points: after planning, before a cycle-3 escalation, and before recording a
-verdict. Potion never turns it on or configures it, and works the same without
-it.
+<details>
+<summary><b>Brew details</b> — fresh subagents, headless runs, wave sizing, the optional advisor</summary>
+
+<br/>
+
+- **No babysitting.** Planning and verification run in fresh subagents, so there is no `/clear` between
+  steps, and each stage's agents hand back to the session on their own, so there is no typing "go".
+  Nothing in potion keeps a session running: if a run ever idles, `/potion:next` (or "go") picks up the
+  next step.
+- **Headless.** Use `claude -p "/potion:brew headless"` and set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`.
+  A print-mode run ends when the session's turn ends, so `headless` makes brew keep every agent in the
+  foreground until a verdict or a human gate; the variable stops print mode cutting off a subagent ten
+  minutes after the last turn.
+- **Waves size themselves to the machine.** Before each wave `scripts/mem-cap.js` reads free memory and
+  allows one to six workers at once (1.5 GB kept in reserve, one worker per 1.25 GB above it).
+- **Advisor (optional).** If you enable Claude Code's advisor — `/advisor opus`, or `"advisorModel"` in
+  settings — brew asks it for a second opinion at three points: after planning, before a cycle-3
+  escalation, and before recording a verdict. Potion never turns it on or configures it, and works the
+  same without it.
+- **Usage report** comes from `scripts/metrics.js report`.
+
+</details>
+
+<br/>
+
+## 🧭 Commands
+
+| The loop | |
+|---|---|
+| `/potion:init` | Start Potion on a project — `PROJECT.md` and `STATE.md` |
+| `/potion:discuss` | Lock a phase's decisions before planning |
+| `/potion:plan` | Write a goal-backward plan (or close gaps from a verification) |
+| `/potion:execute` | Run the plans with fresh workers — or a quick fix in quick mode |
+| `/potion:verify` | Blind audit + runtime evidence → verdict |
+| `/potion:ship` | Take the work off the branch — PR and merge |
+| **`/potion:brew`** | **The whole crank end-to-end, stopping only at human gates** |
+| `/potion:next` | Run whatever step is next, or name the gate that blocks it |
+
+| Utilities | |
+|---|---|
+| `/potion:pause` · `/potion:resume` | Stop mid-phase and pick up exactly where you left off |
+| `/potion:learn` | Log a pitfall, convention or preference to the journal |
+| `/potion:investigate` | Reproduce a root cause before any fix is attempted |
+| `/potion:pair` | Hands-on lane with you — no plans, no workers; exit leaves a SUMMARY plus mini-verify |
+| `/potion:update` | Migrate a repo's `.potion/` grammar to the current templates |
+| `/potion:consolidate` | Bring drifted living docs back to current truth |
+| `/potion:doctor` | Read-only health check of the install and the repo |
+| `/potion:evidence` | Repeatable field-evidence pass across your projects |
+
+<br/>
 
 ## 🔁 Closed loops by design
 
-Potion's phase cycle is a **closed loop** in the loop-engineering sense: a bounded
-goal, an independent checker, durable state, and a human checkpoint — with budgets
-and kill switches, not vibes:
+Potion's phase cycle is a **closed loop** in the loop-engineering sense: a bounded goal, an independent
+checker, durable state, and a human checkpoint — with budgets and kill switches, not vibes.
 
 | Loop layer | Potion mechanism |
 |---|---|
-| Contract | `must_haves` (truths / artifacts / key links) + locked decisions |
-| State | `.potion/` — progress derived from artifacts on disk; strays route to fog, the decision queue, or the out-of-scope ledger — nothing evaporates; session continuity is rewritten whenever Position moves |
-| Checker | blind verifier: deterministic checks first, then exists → substantive → wired; runtime proof lands in `evidence/` and VERIFICATION.md cites it by path; evidence only counts against a fresh build serving HEAD |
-| Budgets | 3-strike fix breaker, 3-cycle gap-flywheel cap (counter on disk), quick-task ratchet |
-| Human checkpoint | Rule 4 deviations, `human_needed` flags, ship gate |
-| Ratchet | pitfalls promote to permanent `check` entries the verifier runs on every pass — each a POSIX-sh command with an exact `expect`, mechanically MATCH / MISMATCH / BROKEN; learnings travel forward too, delivered as keys in every worker's spawn digest |
+| **Contract** | `must_haves` (truths / artifacts / key links) + locked decisions |
+| **State** | `.potion/` — progress derived from artifacts on disk; strays route to fog, the decision queue, or the out-of-scope ledger — nothing evaporates; session continuity is rewritten whenever Position moves |
+| **Checker** | blind verifier: deterministic checks first, then exists → substantive → wired; runtime proof lands in `evidence/` and VERIFICATION.md cites it by path; evidence only counts against a fresh build serving HEAD |
+| **Budgets** | 3-strike fix breaker, 3-cycle gap-flywheel cap (counter on disk), quick-task ratchet |
+| **Human checkpoint** | Rule 4 deviations, `human_needed` flags, ship gate |
+| **Ratchet** | pitfalls promote to permanent `check` entries the verifier runs on every pass — each a POSIX-sh command with an exact `expect`, mechanically MATCH / MISMATCH / BROKEN; learnings travel forward too, delivered as keys in every worker's spawn digest |
 
 And this is how the actors sit — the "plans are prompts" story, drawn:
 
@@ -185,43 +207,33 @@ graph TB
   D -->|"progress = artifacts, never a status field"| O
 ```
 
-> **Built with itself:** potion is developed in a potion-managed working
-> repo — the loop above brewed every release in this changelog. A mischief
-> audit then red-teamed the verifier itself: five classed defects seeded
-> behind a sealed answer key — stub, wired-but-wrong, phantom commit,
-> orphaned artifact, missing artifact. Caught 5/5, and it flagged the
-> fabricated "verified live" claims unprompted.
+> [!IMPORTANT]
+> **The Operator Test governs everything:** *if the agent cannot prove it is done, you are not engineering
+> a loop — you are automating drift.*
 
-The Operator Test governs everything: *if the agent cannot prove it is done,
-you are not engineering a loop — you are automating drift.*
+<br/>
 
 ## 🧠 Knowledge that compounds
 
-Every pass verdict harvests what the phase taught into an append-only journal —
-and the knowledge keeps working after it's written:
+Every pass verdict harvests what the phase taught into an append-only journal — and the knowledge keeps
+working after it's written.
 
-- **Journal** — `.potion/learnings.jsonl`: append-only, newest-wins by key,
-  never hand-edited. Ground truth.
-- **Cross-repo promotion** — entries that clear the bar (confidence ≥ 8,
-  generalizable, born inside the verified loop) promote to
-  `~/.claude/potion/knowledge.jsonl`. What one repo learns, every repo knows.
-  External text never crosses the boundary — only loop-born entries do.
-- **Distillation pages** — journals distill into readable pages
-  (`.potion/knowledge/`), each claim citing the journal entry it came from.
-  Pages are a regenerable cache: when page and journal disagree, the journal
-  wins and the page gets rebuilt.
-- **Lint** — four hunts (contradictions, stale claims, orphans, coverage gaps)
-  keep journal and pages honest. The safety line: cache fixes are automatic,
-  truth changes are human-gated. Always.
+| | |
+|---|---|
+| 📓 **Journal** | `.potion/learnings.jsonl` — append-only, newest-wins by key, never hand-edited. Ground truth. |
+| 🌐 **Cross-repo promotion** | Entries that clear the bar (confidence ≥ 8, generalizable, born inside the verified loop) promote to `~/.claude/potion/knowledge.jsonl`. What one repo learns, every repo knows. External text never crosses the boundary. |
+| 📚 **Distillation pages** | Journals distill into readable pages (`.potion/knowledge/`), each claim citing its journal entry. Pages are a regenerable cache: when page and journal disagree, the journal wins. |
+| 🧹 **Lint** | Four hunts — contradictions, stale claims, orphans, coverage gaps. Cache fixes are automatic; truth changes are human-gated. Always. |
 
-Planners grep both journals into plans; workers get matching entry keys in
-their spawn digest. Pitfalls with teeth promote to permanent `check` entries
-the verifier runs on every pass.
+Planners grep both journals into plans; workers get matching entry keys in their spawn digest. Pitfalls
+with teeth promote to permanent `check` entries the verifier runs on every pass.
+
+<br/>
 
 ## 📦 What's in the box
 
 <details>
-<summary>Repo layout — what ships in the plugin</summary>
+<summary><b>Repo layout</b> — what ships in the plugin</summary>
 
 ```
 potion/
@@ -244,10 +256,8 @@ potion/
 
 </details>
 
-State lives in your repo at `.potion/`:
-
 <details>
-<summary>The .potion/ state tree — every file, one line each</summary>
+<summary><b>The <code>.potion/</code> state tree</b> — every file in your repo, one line each</summary>
 
 ```
 .potion/
@@ -273,28 +283,29 @@ State lives in your repo at `.potion/`:
 
 </details>
 
-## Install
+<details>
+<summary><b>Install notes</b> — local trial, updating, what not to do</summary>
 
-```bash
-# from GitHub (Claude Code)
-/plugin marketplace add Ian-Louw/potion
-/plugin install potion@potion
-```
+<br/>
 
-Alternative: clone the repo and run `claude --plugin-dir path/to/potion` for a
-zero-setup trial. Either way, install the whole plugin — do NOT copy `skills/`
-alone into a skills directory: the shared contract in `core/`, the `templates/`,
-`hooks/`, and `agents/` are load-bearing and only load through the plugin system.
+- **Zero-setup trial:** clone the repo and run `claude --plugin-dir path/to/potion`.
+- **Install the whole plugin.** Do NOT copy `skills/` alone into a skills directory: the shared contract
+  in `core/`, the `templates/`, `hooks/`, and `agents/` are load-bearing and only load through the
+  plugin system.
+- **Updating:** `claude plugin marketplace update potion`, then `claude plugin update potion@potion`,
+  then restart your sessions — a running session keeps the version it started with.
 
-Only runtime dependency: `node` on PATH (for the hooks).
+</details>
 
-To update: `claude plugin marketplace update potion`, then
-`claude plugin update potion@potion`, then restart your sessions — a running
-session keeps the version it started with.
+<br/>
 
-## Credits
+---
 
-Standing on the shoulders of GSD, Superpowers, and gstack. Potion is a distillation,
-not a replacement — if you want more machinery, those projects have it.
+<div align="center">
 
-MIT licensed. Brewed with Claude Code.
+**Standing on the shoulders of GSD, Superpowers, and gstack.**<br/>
+Potion is a distillation, not a replacement — if you want more machinery, those projects have it.
+
+<sub>MIT licensed · Brewed with Claude Code 🧪</sub>
+
+</div>
