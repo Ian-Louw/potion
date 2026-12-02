@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-  <img alt="Potion — the magic potion for Claude Code. Plans are prompts, disk is memory, evidence or it didn't happen." src="assets/hero-light.svg" width="880">
+  <img alt="Potion — a lean, closed-loop project framework for Claude Code. Plans are prompts, disk is memory, evidence or it didn't happen." src="assets/hero-light.svg" width="880">
 </picture>
 
 <br/><br/>
@@ -24,13 +24,6 @@ The best of GSD, Superpowers and gstack — without the ceremony.
 </div>
 
 <br/>
-
-```mermaid
-graph LR
-  init --> discuss --> plan --> execute --> verify
-  verify -->|pass| ship
-  verify -->|"gaps (≤3 cycles)"| plan
-```
 
 <table>
 <tr>
@@ -193,18 +186,27 @@ checker, durable state, and a human checkpoint — with budgets and kill switche
 And this is how the actors sit — the "plans are prompts" story, drawn:
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "14px", "primaryColor": "#F5F3FF", "primaryTextColor": "#4C1D95", "primaryBorderColor": "#C4B5FD", "lineColor": "#8B5CF6", "textColor": "#4C1D95", "edgeLabelBackground": "#EDE9FE"}, "flowchart": {"curve": "basis", "padding": 18, "nodeSpacing": 60, "rankSpacing": 65}}}%%
 graph TB
-  P["📜 PLAN-01.md<br/>(a prompt, not a doc)"]
-  O["🎯 Orchestrator<br/>routes, never implements"]
-  W["🔨 Fresh worker<br/>executes the plan verbatim"]
-  V["🕵️ Blind verifier<br/>told nothing of what workers claimed"]
-  D[("🧪 .potion/ on disk<br/>the only memory")]
-  O -->|"spawns with a pointer"| W
-  P -->|"read first, executed verbatim"| W
-  W -->|"atomic commits + SUMMARY"| D
-  O -->|"spawns blind"| V
-  V -->|"exists → substantive → wired"| D
-  D -->|"progress = artifacts, never a status field"| O
+  P("📜 <b>PLAN-01.md</b><br/>a prompt, not a doc")
+  O("🎯 <b>Orchestrator</b><br/>routes, never implements")
+  W("🔨 <b>Fresh worker</b><br/>runs the plan verbatim")
+  V("🕵️ <b>Blind verifier</b><br/>told nothing of the claims")
+  D[("🧪 <b>.potion/ on disk</b><br/>the only memory")]
+  P -.->|read verbatim| W
+  O -->|spawns| W
+  O -->|spawns blind| V
+  W -->|commits + SUMMARY| D
+  V -->|exists → substantive → wired| D
+  O -.->|reads progress from artifacts,<br/>never a status field| D
+  classDef doc fill:#F5F3FF,stroke:#C4B5FD,stroke-width:1.5px,color:#4C1D95
+  classDef actor fill:#7C3AED,stroke:#6D28D9,stroke-width:1.5px,color:#FFFFFF
+  classDef check fill:#059669,stroke:#047857,stroke-width:1.5px,color:#FFFFFF
+  classDef disk fill:#1E1033,stroke:#8B5CF6,stroke-width:2px,color:#EDE9FE
+  class P doc
+  class O,W actor
+  class V check
+  class D disk
 ```
 
 > [!IMPORTANT]
