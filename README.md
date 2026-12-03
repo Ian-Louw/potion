@@ -142,8 +142,29 @@ without a locked `DISCUSSION.md`, it stops at every human gate, and it never shi
 
 ## How it works
 
-Each phase is a **closed loop**: a bounded goal, a checker that works independently of the builder,
-state that survives the session, and a human checkpoint, with hard limits on retries.
+**The process.** Every piece of work moves through the same six steps. You make the calls at the start
+and the end; agents do the middle, and a failed verify sends the work back to planning rather than
+letting "should work now" through.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/process-dark.svg">
+  <img alt="The Potion process: init, discuss, plan, execute, verify, ship. Brew runs plan, execute and verify on its own; when verify finds gaps it goes back to plan, at most three cycles." src="assets/process-light.svg" width="880">
+</picture>
+</p>
+
+**Who does what.** The orchestrator never writes code. It hands a plan to a fresh worker, sends a
+verifier in blind, and reads progress back from the files on disk.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/actors-dark.svg">
+  <img alt="Who does what: the orchestrator spawns a fresh worker and a blind verifier. The worker runs PLAN-01.md as written and commits a SUMMARY to .potion on disk; the verifier writes VERIFICATION.md there; the orchestrator reads progress back from disk." src="assets/actors-light.svg" width="880">
+</picture>
+</p>
+
+**Why it's a closed loop.** A bounded goal, a checker independent of the builder, state that survives
+the session, a human checkpoint, and hard limits on retries:
 
 | Part of the loop | How Potion does it |
 |---|---|
@@ -153,32 +174,6 @@ state that survives the session, and a human checkpoint, with hard limits on ret
 | **Limits** | Three failed fixes trips a breaker; three verify cycles is the cap (counted on disk); quick fixes can't grow into unplanned features |
 | **Human checkpoint** | Big deviations, `human_needed` flags and shipping all stop for you |
 | **Ratchet** | Known pitfalls become permanent shell checks with an exact expected output, run on every verify. Workers get the relevant lessons in their brief. |
-
-Who does what:
-
-```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "14px", "primaryColor": "#F5F3FF", "primaryTextColor": "#4C1D95", "primaryBorderColor": "#C4B5FD", "lineColor": "#8B5CF6", "textColor": "#4C1D95", "edgeLabelBackground": "#EDE9FE"}, "flowchart": {"curve": "basis", "padding": 18, "nodeSpacing": 60, "rankSpacing": 65}}}%%
-graph TB
-  P("📜 <b>PLAN-01.md</b><br/>a prompt, not a doc")
-  O("🎯 <b>Orchestrator</b><br/>routes, never implements")
-  W("🔨 <b>Fresh worker</b><br/>runs the plan verbatim")
-  V("🕵️ <b>Blind verifier</b><br/>told nothing of the claims")
-  D[("🧪 <b>.potion/ on disk</b><br/>the only memory")]
-  P -.->|read verbatim| W
-  O -->|spawns| W
-  O -->|spawns blind| V
-  W -->|commits + SUMMARY| D
-  V -->|exists → substantive → wired| D
-  O -.->|reads progress from artifacts,<br/>never a status field| D
-  classDef doc fill:#F5F3FF,stroke:#C4B5FD,stroke-width:1.5px,color:#4C1D95
-  classDef actor fill:#7C3AED,stroke:#6D28D9,stroke-width:1.5px,color:#FFFFFF
-  classDef check fill:#059669,stroke:#047857,stroke-width:1.5px,color:#FFFFFF
-  classDef disk fill:#1E1033,stroke:#8B5CF6,stroke-width:2px,color:#EDE9FE
-  class P doc
-  class O,W actor
-  class V check
-  class D disk
-```
 
 > [!IMPORTANT]
 > **The test behind every design choice:** if the agent can't prove it's done, you aren't running a loop.
